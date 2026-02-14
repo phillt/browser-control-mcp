@@ -41,6 +41,7 @@ describe("MessageHandler", () => {
         "get-tab-web-content": true,
         "reorder-browser-tabs": true,
         "find-highlight-in-browser-tab": true,
+        "get-tab-accessibility-snapshot": true,
       },
       domainDenyList: [],
       ports: [8089],
@@ -65,6 +66,7 @@ describe("MessageHandler", () => {
           "get-tab-web-content": true,
           "reorder-browser-tabs": true,
           "find-highlight-in-browser-tab": true,
+        "get-tab-accessibility-snapshot": true,
         },
         domainDenyList: [],
         ports: [8089],
@@ -139,6 +141,7 @@ describe("MessageHandler", () => {
             "get-tab-web-content": true,
             "reorder-browser-tabs": true,
             "find-highlight-in-browser-tab": true,
+        "get-tab-accessibility-snapshot": true,
           },
           domainDenyList: ["example.com", "another.com"],
           ports: [8089],
@@ -173,6 +176,7 @@ describe("MessageHandler", () => {
             "get-tab-web-content": true,
             "reorder-browser-tabs": true,
             "find-highlight-in-browser-tab": true,
+        "get-tab-accessibility-snapshot": true,
           },
           domainDenyList: ["example.com", "another.com"],
           ports: [8089],
@@ -395,6 +399,7 @@ describe("MessageHandler", () => {
             "get-tab-web-content": true,
             "reorder-browser-tabs": true,
             "find-highlight-in-browser-tab": true,
+        "get-tab-accessibility-snapshot": true,
           },
           domainDenyList: ["example.com"], // Add example.com to deny list
           ports: [8089],
@@ -547,6 +552,189 @@ describe("MessageHandler", () => {
           messageHandler.handleDecodedMessage(request)
         ).rejects.toThrow();
         expect(browser.find.find).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("get-accessibility-snapshot command", () => {
+      it("should return an accessibility snapshot with correct resource fields", async () => {
+        // Arrange
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-snapshot",
+          tabId: 123,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+
+        const mockScriptResult = [
+          {
+            snapshot: '- heading "Page Title" [level=1]\n- link "Home" [url=https://example.com]',
+            chunkNumber: 1,
+            totalChunks: 1,
+            totalLength: 70,
+          },
+        ];
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue(
+          mockScriptResult
+        );
+
+        // Act
+        await messageHandler.handleDecodedMessage(request);
+
+        // Assert
+        expect(browser.tabs.get).toHaveBeenCalledWith(123);
+        expect(browser.permissions.contains).toHaveBeenCalledWith({
+          origins: ["https://example.com/*"],
+        });
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "accessibility-snapshot",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+          snapshot: '- heading "Page Title" [level=1]\n- link "Home" [url=https://example.com]',
+          chunkNumber: 1,
+          totalChunks: 1,
+          totalLength: 70,
+        });
+      });
+
+      it("should forward chunk number for chunked pages", async () => {
+        // Arrange
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-snapshot",
+          tabId: 123,
+          chunkNumber: 2,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+
+        const mockScriptResult = [
+          {
+            snapshot: "- text \"chunk 2 content\"",
+            chunkNumber: 2,
+            totalChunks: 3,
+            totalLength: 150000,
+          },
+        ];
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue(
+          mockScriptResult
+        );
+
+        // Act
+        await messageHandler.handleDecodedMessage(request);
+
+        // Assert
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "accessibility-snapshot",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+          snapshot: "- text \"chunk 2 content\"",
+          chunkNumber: 2,
+          totalChunks: 3,
+          totalLength: 150000,
+        });
+      });
+
+      it("should throw an error if tab URL domain is in deny list", async () => {
+        // Arrange
+        const configWithDenyList: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+          },
+          domainDenyList: ["example.com"],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDenyList,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-snapshot",
+          tabId: 123,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+
+        // Act & Assert
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Domain in tab URL is in the deny list");
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if permissions are denied", async () => {
+        // Arrange
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-snapshot",
+          tabId: 123,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(false);
+
+        // Act & Assert
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow();
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if tool is disabled", async () => {
+        // Arrange
+        const configWithDisabled: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": false,
+          },
+          domainDenyList: [],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDisabled,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-snapshot",
+          tabId: 123,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        // Act & Assert
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow(
+          "Command 'get-accessibility-snapshot' is disabled in extension settings"
+        );
       });
     });
   });
