@@ -744,5 +744,755 @@ describe("MessageHandler", () => {
         );
       });
     });
+
+    describe("click-page-element command", () => {
+      it("should click an element and send result to server", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "click-page-element",
+          tabId: 123,
+          ref: 5,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: true, description: "Clicked button element: Submit" },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: true,
+          description: "Clicked button element: Submit",
+        });
+      });
+
+      it("should return failure when element not found", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "click-page-element",
+          tabId: 123,
+          ref: 99,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: false, description: "Element ref 99 not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: false,
+          description: expect.stringContaining("Element ref 99 not found"),
+        });
+      });
+
+      it("should throw an error if tab URL domain is in deny list", async () => {
+        const configWithDenyList: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: ["example.com"],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDenyList,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "click-page-element",
+          tabId: 123,
+          ref: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Domain in tab URL is in the deny list");
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if permissions are denied", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "click-page-element",
+          tabId: 123,
+          ref: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(false);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow();
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if tool is disabled", async () => {
+        const configWithDisabled: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": false,
+          },
+          domainDenyList: [],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDisabled,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "click-page-element",
+          tabId: 123,
+          ref: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow(
+          "Command 'click-page-element' is disabled in extension settings"
+        );
+      });
+    });
+
+    describe("type-into-page-element command", () => {
+      it("should type into a text input and send result to server", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "type-into-page-element",
+          tabId: 123,
+          ref: 3,
+          text: "Hello World",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: true, description: "Typed text into textbox element" },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: true,
+          description: "Typed text into textbox element",
+        });
+      });
+
+      it("should return failure when element is wrong type", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "type-into-page-element",
+          tabId: 123,
+          ref: 1,
+          text: "Hello",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: false, description: "Element ref 1 is a button, not a text input. Only textbox, searchbox, and textarea elements can be typed into." },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: false,
+          description: expect.stringContaining("not a text input"),
+        });
+      });
+
+      it("should throw an error if tab URL domain is in deny list", async () => {
+        const configWithDenyList: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: ["example.com"],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDenyList,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "type-into-page-element",
+          tabId: 123,
+          ref: 1,
+          text: "Hello",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Domain in tab URL is in the deny list");
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if permissions are denied", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "type-into-page-element",
+          tabId: 123,
+          ref: 1,
+          text: "Hello",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(false);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow();
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("select-page-option command", () => {
+      it("should select an option and send result to server", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "select-page-option",
+          tabId: 123,
+          ref: 7,
+          value: "ca",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: true, description: 'Selected option "Canada" (value=ca)' },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: true,
+          description: 'Selected option "Canada" (value=ca)',
+        });
+      });
+
+      it("should return failure when option not found", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "select-page-option",
+          tabId: 123,
+          ref: 7,
+          value: "invalid",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: false, description: 'Option "invalid" not found. Available options: us ("United States"), ca ("Canada")' },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: false,
+          description: expect.stringContaining("not found"),
+        });
+      });
+
+      it("should throw an error if tab URL domain is in deny list", async () => {
+        const configWithDenyList: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: ["example.com"],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDenyList,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "select-page-option",
+          tabId: 123,
+          ref: 1,
+          value: "test",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Domain in tab URL is in the deny list");
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if permissions are denied", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "select-page-option",
+          tabId: 123,
+          ref: 1,
+          value: "test",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(false);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow();
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("clear-page-input command", () => {
+      it("should clear an input and send result to server", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "clear-page-input",
+          tabId: 123,
+          ref: 4,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: true, description: "Cleared textbox element" },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: true,
+          description: "Cleared textbox element",
+        });
+      });
+
+      it("should return failure when element is wrong type", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "clear-page-input",
+          tabId: 123,
+          ref: 2,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: false, description: "Element ref 2 is a button, not a text input. Only textbox, searchbox, and textarea elements can be cleared." },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: false,
+          description: expect.stringContaining("not a text input"),
+        });
+      });
+
+      it("should throw an error if tab URL domain is in deny list", async () => {
+        const configWithDenyList: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: ["example.com"],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDenyList,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "clear-page-input",
+          tabId: 123,
+          ref: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Domain in tab URL is in the deny list");
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if permissions are denied", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "clear-page-input",
+          tabId: 123,
+          ref: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(false);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow();
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("contenteditable element support", () => {
+      it("should type into a contenteditable element successfully", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "type-into-page-element",
+          tabId: 123,
+          ref: 2,
+          text: "Rich text content",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: true, description: "Typed text into textbox element" },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: true,
+          description: "Typed text into textbox element",
+        });
+      });
+
+      it("should clear a contenteditable element successfully", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "clear-page-input",
+          tabId: 123,
+          ref: 2,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: true, description: "Cleared textbox element" },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: true,
+          description: "Cleared textbox element",
+        });
+      });
+
+      it("should include contenteditable elements as textbox in accessibility snapshot", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-snapshot",
+          tabId: 123,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+
+        const mockScriptResult = [
+          {
+            snapshot: '[1] textbox "Write something..." [value=Hello world]',
+            chunkNumber: 1,
+            totalChunks: 1,
+            totalLength: 55,
+          },
+        ];
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue(
+          mockScriptResult
+        );
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "accessibility-snapshot",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+          snapshot: '[1] textbox "Write something..." [value=Hello world]',
+          chunkNumber: 1,
+          totalChunks: 1,
+          totalLength: 55,
+        });
+      });
+    });
+
+    describe("press-page-key command", () => {
+      it("should press a key and send result to server", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "press-page-key",
+          tabId: 123,
+          ref: 5,
+          key: "Enter",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: true, description: "Pressed Enter on textbox element: Search" },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: true,
+          description: "Pressed Enter on textbox element: Search",
+        });
+      });
+
+      it("should handle key with modifiers", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "press-page-key",
+          tabId: 123,
+          ref: 3,
+          key: "Shift+Tab",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: true, description: "Pressed Shift+Tab on textbox element: Name" },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: true,
+          description: "Pressed Shift+Tab on textbox element: Name",
+        });
+      });
+
+      it("should return failure when element not found", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "press-page-key",
+          tabId: 123,
+          ref: 99,
+          key: "Enter",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+          { success: false, description: "Element ref 99 not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." },
+        ]);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "element-interaction-result",
+          correlationId: "test-correlation-id",
+          success: false,
+          description: expect.stringContaining("Element ref 99 not found"),
+        });
+      });
+
+      it("should throw an error if tab URL domain is in deny list", async () => {
+        const configWithDenyList: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: ["example.com"],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDenyList,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "press-page-key",
+          tabId: 123,
+          ref: 1,
+          key: "Enter",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Domain in tab URL is in the deny list");
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if permissions are denied", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "press-page-key",
+          tabId: 123,
+          ref: 1,
+          key: "Enter",
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(false);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow();
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if tool is disabled", async () => {
+        const configWithDisabled: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": false,
+          },
+          domainDenyList: [],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDisabled,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "press-page-key",
+          tabId: 123,
+          ref: 1,
+          key: "Enter",
+          correlationId: "test-correlation-id",
+        };
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow(
+          "Command 'press-page-key' is disabled in extension settings"
+        );
+      });
+    });
   });
 });
