@@ -57,6 +57,21 @@ export class MessageHandler {
       case "get-accessibility-snapshot":
         await this.sendAccessibilitySnapshot(req.correlationId, req.tabId, req.chunkNumber);
         break;
+      case "click-page-element":
+        await this.clickPageElement(req.correlationId, req.tabId, req.ref);
+        break;
+      case "type-into-page-element":
+        await this.typeIntoPageElement(req.correlationId, req.tabId, req.ref, req.text);
+        break;
+      case "select-page-option":
+        await this.selectPageOption(req.correlationId, req.tabId, req.ref, req.value);
+        break;
+      case "clear-page-input":
+        await this.clearPageInput(req.correlationId, req.tabId, req.ref);
+        break;
+      case "press-page-key":
+        await this.pressPageKey(req.correlationId, req.tabId, req.ref, req.key);
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
