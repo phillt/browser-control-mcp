@@ -254,6 +254,70 @@ mcpServer.tool(
   }
 );
 
+mcpServer.tool(
+  "click-page-element",
+  "Click an element on the page identified by its ref number from the accessibility snapshot. Works with buttons, links, checkboxes, and radio buttons.",
+  { tabId: z.number(), ref: z.number() },
+  async ({ tabId, ref }) => {
+    const result = await browserApi.clickPageElement(tabId, ref);
+    return {
+      content: [{ type: "text", text: result.description, isError: !result.success }],
+    };
+  }
+);
+
+mcpServer.tool(
+  "type-into-page-element",
+  "Type text into a text input element identified by its ref number from the accessibility snapshot. Replaces any existing content. Works with textbox, searchbox, and textarea elements.",
+  { tabId: z.number(), ref: z.number(), text: z.string() },
+  async ({ tabId, ref, text }) => {
+    const result = await browserApi.typeIntoPageElement(tabId, ref, text);
+    return {
+      content: [{ type: "text", text: result.description, isError: !result.success }],
+    };
+  }
+);
+
+mcpServer.tool(
+  "select-page-option",
+  "Select an option from a dropdown/combobox element identified by its ref number from the accessibility snapshot. Use the option value attribute or text content.",
+  { tabId: z.number(), ref: z.number(), value: z.string() },
+  async ({ tabId, ref, value }) => {
+    const result = await browserApi.selectPageOption(tabId, ref, value);
+    return {
+      content: [{ type: "text", text: result.description, isError: !result.success }],
+    };
+  }
+);
+
+mcpServer.tool(
+  "clear-page-input",
+  "Clear the content of a text input element identified by its ref number from the accessibility snapshot. Works with textbox, searchbox, and textarea elements.",
+  { tabId: z.number(), ref: z.number() },
+  async ({ tabId, ref }) => {
+    const result = await browserApi.clearPageInput(tabId, ref);
+    return {
+      content: [{ type: "text", text: result.description, isError: !result.success }],
+    };
+  }
+);
+
+mcpServer.tool(
+  "press-page-key",
+  `Simulate a keyboard event on an element identified by its ref number from the accessibility snapshot.
+Use standard KeyboardEvent.key names (e.g. "Enter", "Tab", "Escape", "ArrowDown", "Backspace", "a", "1").
+Combine modifiers with "+": "Shift+Tab", "Control+a", "Alt+F4".
+Modifier aliases: Control/Ctrl, Meta/Cmd/Command (case-insensitive).
+Special behavior: Enter submits forms or clicks links/buttons; Tab/Shift+Tab moves focus; Escape closes dialogs; Space clicks buttons/checkboxes.`,
+  { tabId: z.number(), ref: z.number(), key: z.string() },
+  async ({ tabId, ref, key }) => {
+    const result = await browserApi.pressPageKey(tabId, ref, key);
+    return {
+      content: [{ type: "text", text: result.description, isError: !result.success }],
+    };
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);
