@@ -6,26 +6,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Installation
 ```bash
-npm install  # Install all dependencies (includes subproject dependencies)
+npm install  # Install all dependencies (includes subproject dependencies via postinstall)
 ```
 
 ### Build
 ```bash
-npm run build  # Build all projects using nx
+npm run build  # Build all projects using nx (parallel)
 ```
 
 ### Individual project builds
 ```bash
-# MCP Server
-cd mcp-server && npm run build
-
-# Firefox Extension  
-cd firefox-extension && npm run build
+cd mcp-server && npm run build     # TypeScript compiler (tsc)
+cd firefox-extension && npm run build  # esbuild bundler
 ```
 
 ### Test
 ```bash
-cd firefox-extension && npm test
+cd firefox-extension && npm test              # Run all tests
+cd firefox-extension && npx jest --testPathPattern="message-handler"  # Run a single test file
+```
+
+### Package DXT (Claude Desktop extension)
+```bash
+cd mcp-server && npm run pack-dxt
 ```
 
 ### Start MCP Server
@@ -33,38 +36,54 @@ cd firefox-extension && npm test
 cd mcp-server && npm start
 ```
 
-### Package DXT
+### Docker
 ```bash
-cd mcp-server && npm run pack-dxt
+docker build -t browser-control-mcp .
 ```
 
 ## Architecture
 
-This is a monorepo with three main components:
+Monorepo with three components connected via WebSocket:
 
-1. **mcp-server**: Node.js MCP server that communicates with Claude Desktop and the browser extension via WebSocket
-2. **firefox-extension**: Firefox browser extension that executes browser actions
-3. **common**: Shared TypeScript interfaces for message passing between server and extension
+1. **mcp-server** — Node.js (>=22) MCP server. Communicates with Claude Desktop over stdio (MCP protocol) and with the Firefox extension over WebSocket.
+2. **firefox-extension** — Firefox WebExtensions add-on. Runs as a background script, executes browser actions, and connects back to the MCP server via WebSocket.
+3. **common** — Shared TypeScript interfaces (`ServerMessage`, `ExtensionMessage`) for the WebSocket protocol between server and extension.
 
 ### Communication Flow
-- MCP Server ↔ Claude Desktop: MCP protocol over stdio
-- MCP Server ↔ Firefox Extension: WebSocket with authentication via shared secret
-- Extension uses Firefox WebExtensions API for browser control
+```
+Claude Desktop <--stdio/MCP--> mcp-server <--WebSocket--> firefox-extension <--WebExtensions API--> Browser
+```
 
-### Key Files
-- `mcp-server/server.ts`: Main MCP server with tool definitions
-- `mcp-server/browser-api.ts`: WebSocket client for extension communication
-- `firefox-extension/background.ts`: Extension background script
-- `firefox-extension/message-handler.ts`: Handles server messages and executes browser actions
-- `common/server-messages.ts`: Messages sent from server to extension
-- `common/extension-messages.ts`: Messages sent from extension to server
+### Message Protocol
 
-### Authentication
-The extension generates a random secret key that must be configured in the MCP server's environment as `EXTENSION_SECRET`. The server connects to the extension on port 8089 (configurable via `EXTENSION_PORT`).
+All WebSocket messages are signed with HMAC-SHA256 using a shared secret (`EXTENSION_SECRET`). Messages use a **correlation ID** pattern for request/response matching:
 
-### Development Notes
-- Uses esbuild for extension bundling
-- TypeScript throughout with shared interfaces
-- Jest for testing (extension only)
-- Nx for monorepo management
-- Extension requires user consent for accessing webpage content by default
+1. `mcp-server/browser-api.ts` sends a `ServerMessage` with a random `correlationId` and stores a Promise resolver in `extensionRequestMap`
+2. `firefox-extension/message-handler.ts` receives the message, executes the browser action, and responds with an `ExtensionMessage` containing the same `correlationId`
+3. The server resolves the matching Promise, returning data to the MCP tool handler
+
+Each tool follows this path: `server.ts` (MCP tool definition) → `browser-api.ts` (WebSocket send + wait) → `message-handler.ts` (browser action) → response back through the chain.
+
+### Adding a New Tool
+
+Touch these files in order (see CONTRIBUTING.md for details):
+1. `common/server-messages.ts` — Add server message interface with unique `cmd`
+2. `common/extension-messages.ts` — Add extension response interface with unique `resource` (if tool returns data)
+3. `mcp-server/browser-api.ts` — Add method that sends message and awaits response
+4. `mcp-server/server.ts` — Register `mcpServer.tool()` with zod params, call browser API
+5. `firefox-extension/message-handler.ts` — Implement handler function using browser APIs
+6. `firefox-extension/message-handler.ts` — Add case to `handleDecodedMessage` switch (uses exhaustive check via `never` type)
+7. `firefox-extension/extension-config.ts` — Add to `AVAILABLE_TOOLS` array and `COMMAND_TO_TOOL_ID` map
+
+### Extension Configuration System
+
+`firefox-extension/extension-config.ts` manages per-tool enable/disable, domain deny list, WebSocket port config, and an audit log (capped at 100 entries) — all stored via `browser.storage.local`.
+
+### Testing
+
+Tests live in `firefox-extension/__tests__/` using Jest with jsdom. The `setup.ts` file provides a global `browser` mock object that stubs all WebExtensions APIs (`tabs`, `history`, `find`, `storage`, `permissions`). Only the extension has tests; the MCP server does not.
+
+### Key Environment Variables
+- `EXTENSION_SECRET` — Shared HMAC secret (generated by extension, shown on its options page)
+- `EXTENSION_PORT` — WebSocket port (default: 8089)
+- `CONTAINERIZED` — When set, binds WebSocket to `0.0.0.0` instead of `localhost`
