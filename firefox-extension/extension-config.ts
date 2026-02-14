@@ -54,6 +54,11 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "get-tab-accessibility-snapshot",
     name: "Get Tab Accessibility Snapshot",
     description: "Allows the MCP server to get an accessibility tree snapshot of a web page"
+  },
+  {
+    id: "interact-with-page-content",
+    name: "Interact with Page Content",
+    description: "Allows the MCP server to click, type, select, and clear elements on web pages"
   }
 ];
 
@@ -68,6 +73,11 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "find-highlight": "find-highlight-in-browser-tab",
   "group-tabs": "reorder-browser-tabs",
   "get-accessibility-snapshot": "get-tab-accessibility-snapshot",
+  "click-page-element": "interact-with-page-content",
+  "type-into-page-element": "interact-with-page-content",
+  "select-page-option": "interact-with-page-content",
+  "clear-page-input": "interact-with-page-content",
+  "press-page-key": "interact-with-page-content",
 };
 
 // Storage schema for tool settings
