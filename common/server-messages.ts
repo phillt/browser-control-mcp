@@ -46,6 +46,12 @@ export interface GroupTabsServerMessage extends ServerMessageBase {
   groupTitle: string;
 }
 
+export interface GetAccessibilitySnapshotServerMessage extends ServerMessageBase {
+  cmd: "get-accessibility-snapshot";
+  tabId: number;
+  chunkNumber: number;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -54,6 +60,7 @@ export type ServerMessage =
   | GetTabContentServerMessage
   | ReorderTabsServerMessage
   | FindHighlightServerMessage
-  | GroupTabsServerMessage;
+  | GroupTabsServerMessage
+  | GetAccessibilitySnapshotServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

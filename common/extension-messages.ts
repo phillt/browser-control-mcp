@@ -60,6 +60,15 @@ export interface TabGroupCreatedExtensionMessage extends ExtensionMessageBase {
   groupId: number;
 }
 
+export interface AccessibilitySnapshotExtensionMessage extends ExtensionMessageBase {
+  resource: "accessibility-snapshot";
+  tabId: number;
+  snapshot: string;
+  chunkNumber: number;
+  totalChunks: number;
+  totalLength: number;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -68,7 +77,8 @@ export type ExtensionMessage =
   | ReorderedTabsExtensionMessage
   | FindHighlightExtensionMessage
   | TabsClosedExtensionMessage
-  | TabGroupCreatedExtensionMessage;
+  | TabGroupCreatedExtensionMessage
+  | AccessibilitySnapshotExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;
