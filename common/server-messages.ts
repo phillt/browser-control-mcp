@@ -52,6 +52,39 @@ export interface GetAccessibilitySnapshotServerMessage extends ServerMessageBase
   chunkNumber: number;
 }
 
+export interface ClickPageElementServerMessage extends ServerMessageBase {
+  cmd: "click-page-element";
+  tabId: number;
+  ref: number;
+}
+
+export interface TypeIntoPageElementServerMessage extends ServerMessageBase {
+  cmd: "type-into-page-element";
+  tabId: number;
+  ref: number;
+  text: string;
+}
+
+export interface SelectPageOptionServerMessage extends ServerMessageBase {
+  cmd: "select-page-option";
+  tabId: number;
+  ref: number;
+  value: string;
+}
+
+export interface ClearPageInputServerMessage extends ServerMessageBase {
+  cmd: "clear-page-input";
+  tabId: number;
+  ref: number;
+}
+
+export interface PressPageKeyServerMessage extends ServerMessageBase {
+  cmd: "press-page-key";
+  tabId: number;
+  ref: number;
+  key: string;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -61,6 +94,11 @@ export type ServerMessage =
   | ReorderTabsServerMessage
   | FindHighlightServerMessage
   | GroupTabsServerMessage
-  | GetAccessibilitySnapshotServerMessage;
+  | GetAccessibilitySnapshotServerMessage
+  | ClickPageElementServerMessage
+  | TypeIntoPageElementServerMessage
+  | SelectPageOptionServerMessage
+  | ClearPageInputServerMessage
+  | PressPageKeyServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };
