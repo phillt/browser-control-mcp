@@ -69,6 +69,12 @@ export interface AccessibilitySnapshotExtensionMessage extends ExtensionMessageB
   totalLength: number;
 }
 
+export interface ElementInteractionExtensionMessage extends ExtensionMessageBase {
+  resource: "element-interaction-result";
+  success: boolean;
+  description: string;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -78,7 +84,8 @@ export type ExtensionMessage =
   | FindHighlightExtensionMessage
   | TabsClosedExtensionMessage
   | TabGroupCreatedExtensionMessage
-  | AccessibilitySnapshotExtensionMessage;
+  | AccessibilitySnapshotExtensionMessage
+  | ElementInteractionExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;
