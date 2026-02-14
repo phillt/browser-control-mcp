@@ -49,6 +49,11 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "find-highlight-in-browser-tab",
     name: "Find and Highlight in Browser Tab",
     description: "Allows the MCP server to search for and highlight text in web pages"
+  },
+  {
+    id: "get-tab-accessibility-snapshot",
+    name: "Get Tab Accessibility Snapshot",
+    description: "Allows the MCP server to get an accessibility tree snapshot of a web page"
   }
 ];
 
@@ -62,6 +67,7 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "reorder-tabs": "reorder-browser-tabs",
   "find-highlight": "find-highlight-in-browser-tab",
   "group-tabs": "reorder-browser-tabs",
+  "get-accessibility-snapshot": "get-tab-accessibility-snapshot",
 };
 
 // Storage schema for tool settings
