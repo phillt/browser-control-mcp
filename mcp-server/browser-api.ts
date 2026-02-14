@@ -6,6 +6,7 @@ import type {
   ServerMessage,
   TabContentExtensionMessage,
   AccessibilitySnapshotExtensionMessage,
+  ElementInteractionExtensionMessage,
   ServerMessageRequest,
   ExtensionError,
 } from "@browser-control-mcp/common";
@@ -186,6 +187,72 @@ export class BrowserAPI {
     });
     const message = await this.waitForResponse(correlationId, "new-tab-group");
     return message.groupId;
+  }
+
+  async clickPageElement(
+    tabId: number,
+    ref: number
+  ): Promise<ElementInteractionExtensionMessage> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "click-page-element",
+      tabId,
+      ref,
+    });
+    return await this.waitForResponse(correlationId, "element-interaction-result");
+  }
+
+  async typeIntoPageElement(
+    tabId: number,
+    ref: number,
+    text: string
+  ): Promise<ElementInteractionExtensionMessage> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "type-into-page-element",
+      tabId,
+      ref,
+      text,
+    });
+    return await this.waitForResponse(correlationId, "element-interaction-result");
+  }
+
+  async selectPageOption(
+    tabId: number,
+    ref: number,
+    value: string
+  ): Promise<ElementInteractionExtensionMessage> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "select-page-option",
+      tabId,
+      ref,
+      value,
+    });
+    return await this.waitForResponse(correlationId, "element-interaction-result");
+  }
+
+  async clearPageInput(
+    tabId: number,
+    ref: number
+  ): Promise<ElementInteractionExtensionMessage> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "clear-page-input",
+      tabId,
+      ref,
+    });
+    return await this.waitForResponse(correlationId, "element-interaction-result");
+  }
+
+  async pressPageKey(
+    tabId: number,
+    ref: number,
+    key: string
+  ): Promise<ElementInteractionExtensionMessage> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "press-page-key",
+      tabId,
+      ref,
+      key,
+    });
+    return await this.waitForResponse(correlationId, "element-interaction-result");
   }
 
   private createSignature(payload: string): string {
