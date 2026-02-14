@@ -5,6 +5,7 @@ import type {
   BrowserHistoryItem,
   ServerMessage,
   TabContentExtensionMessage,
+  AccessibilitySnapshotExtensionMessage,
   ServerMessageRequest,
   ExtensionError,
 } from "@browser-control-mcp/common";
@@ -156,6 +157,18 @@ export class BrowserAPI {
       "find-highlight-result"
     );
     return message.noOfResults;
+  }
+
+  async getAccessibilitySnapshot(
+    tabId: number,
+    chunkNumber: number
+  ): Promise<AccessibilitySnapshotExtensionMessage> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-accessibility-snapshot",
+      tabId,
+      chunkNumber,
+    });
+    return await this.waitForResponse(correlationId, "accessibility-snapshot");
   }
 
   async groupTabs(
