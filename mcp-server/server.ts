@@ -213,6 +213,47 @@ mcpServer.tool(
   }
 );
 
+mcpServer.tool(
+  "get-tab-accessibility-snapshot",
+  `
+    Get an accessibility tree snapshot of a web page by tab ID.
+    Returns a structured text representation showing roles, names, states, landmarks, links, buttons, and images — similar to what a screen reader sees.
+    For large pages, the snapshot is chunked. If totalChunks > 1, use "get-tab-accessibility-snapshot-chunk" to fetch additional chunks.
+  `,
+  { tabId: z.number() },
+  async ({ tabId }) => {
+    const result = await browserApi.getAccessibilitySnapshot(tabId, 1);
+    const hint: { type: "text"; text: string }[] = [];
+    if (result.totalChunks > 1) {
+      hint.push({
+        type: "text",
+        text: `This is chunk 1 of ${result.totalChunks} (total length: ${result.totalLength} characters). Use "get-tab-accessibility-snapshot-chunk" with chunkNumber to fetch additional chunks.`,
+      });
+    }
+    return {
+      content: [...hint, { type: "text", text: result.snapshot }],
+    };
+  }
+);
+
+mcpServer.tool(
+  "get-tab-accessibility-snapshot-chunk",
+  "Get a specific chunk of an accessibility tree snapshot (use after get-tab-accessibility-snapshot indicates multiple chunks)",
+  { tabId: z.number(), chunkNumber: z.number() },
+  async ({ tabId, chunkNumber }) => {
+    const result = await browserApi.getAccessibilitySnapshot(tabId, chunkNumber);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Chunk ${result.chunkNumber} of ${result.totalChunks} (total length: ${result.totalLength} characters).`,
+        },
+        { type: "text", text: result.snapshot },
+      ],
+    };
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);
