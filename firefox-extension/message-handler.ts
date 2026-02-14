@@ -345,45 +345,7 @@ export class MessageHandler {
     const results = await browser.tabs.executeScript(tabId, {
       code: `
       (function() {
-        var TAG_ROLES = {
-          BUTTON: 'button', IMG: 'img', NAV: 'navigation', MAIN: 'main',
-          HEADER: 'banner', FOOTER: 'contentinfo', ASIDE: 'complementary',
-          FORM: 'form', TABLE: 'table', TR: 'row', TH: 'columnheader',
-          TD: 'cell', UL: 'list', OL: 'list', LI: 'listitem',
-          SELECT: 'combobox', TEXTAREA: 'textbox', ARTICLE: 'article',
-          DIALOG: 'dialog', DETAILS: 'group', SUMMARY: 'button',
-          PROGRESS: 'progressbar', METER: 'meter'
-        };
-
-        var HEADING_TAGS = { H1: 1, H2: 2, H3: 3, H4: 4, H5: 5, H6: 6 };
-
-        function getRole(el) {
-          var tag = el.tagName;
-          if (tag in HEADING_TAGS) return 'heading';
-          if (tag in TAG_ROLES) return TAG_ROLES[tag];
-          if (tag === 'A') return el.hasAttribute('href') ? 'link' : null;
-          if (tag === 'INPUT') {
-            var type = (el.getAttribute('type') || 'text').toLowerCase();
-            if (type === 'hidden') return null;
-            var inputMap = {
-              checkbox: 'checkbox', radio: 'radio', button: 'button',
-              submit: 'button', reset: 'button', image: 'button',
-              range: 'slider', search: 'searchbox'
-            };
-            return inputMap[type] || 'textbox';
-          }
-          if (tag === 'SECTION') {
-            return (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')) ? 'region' : null;
-          }
-          return null;
-        }
-
-        function isVisible(el) {
-          if (el.getAttribute('aria-hidden') === 'true') return false;
-          var style = window.getComputedStyle(el);
-          if (style.display === 'none' || style.visibility === 'hidden') return false;
-          return true;
-        }
+        ${MessageHandler.getElementFinderScript()}
 
         function getAccessibleName(el) {
           var ariaLabel = el.getAttribute('aria-label');
@@ -392,8 +354,8 @@ export class MessageHandler {
           var labelledBy = el.getAttribute('aria-labelledby');
           if (labelledBy) {
             var parts = labelledBy.split(/\\s+/).map(function(id) {
-              var ref = document.getElementById(id);
-              return ref ? ref.textContent.trim() : '';
+              var labelRef = document.getElementById(id);
+              return labelRef ? labelRef.textContent.trim() : '';
             }).filter(Boolean);
             if (parts.length) return parts.join(' ');
           }
@@ -404,7 +366,12 @@ export class MessageHandler {
             if (alt !== null) return alt.trim();
           }
 
-          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+          if (tag === 'OPTION') {
+            return (el.textContent || '').trim();
+          }
+
+          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' ||
+              el.getAttribute('contenteditable') === 'true' || el.getAttribute('contenteditable') === '') {
             var id = el.getAttribute('id');
             if (id) {
               var label = document.querySelector('label[for="' + CSS.escape(id) + '"]');
@@ -412,6 +379,8 @@ export class MessageHandler {
             }
             var placeholder = el.getAttribute('placeholder');
             if (placeholder) return placeholder.trim();
+            var dataPlaceholder = el.getAttribute('data-placeholder');
+            if (dataPlaceholder) return dataPlaceholder.trim();
           }
 
           var title = el.getAttribute('title');
@@ -434,6 +403,7 @@ export class MessageHandler {
           if (el.checked) states.push('checked');
           if (el.required) states.push('required');
           if (el.readOnly) states.push('readonly');
+          if (el.selected) states.push('selected');
           var ariaExpanded = el.getAttribute('aria-expanded');
           if (ariaExpanded === 'true') states.push('expanded');
           else if (ariaExpanded === 'false') states.push('collapsed');
@@ -453,13 +423,22 @@ export class MessageHandler {
             attrs.push('url=' + el.href);
           }
           if (role === 'textbox' || role === 'searchbox' || role === 'combobox') {
-            var val = (el.value || '').substring(0, 100);
+            var val;
+            if (typeof el.value === 'string') {
+              val = el.value.substring(0, 100);
+            } else {
+              val = (el.textContent || '').trim().substring(0, 100);
+            }
             if (val) attrs.push('value=' + val);
+          }
+          if (role === 'option') {
+            var optVal = el.getAttribute('value');
+            if (optVal !== null) attrs.push('value=' + optVal);
           }
           return attrs;
         }
 
-        function buildTree(node, depth) {
+        function buildTree(node, depth, counter) {
           var lines = [];
           var children = node.childNodes;
           for (var i = 0; i < children.length; i++) {
@@ -477,25 +456,26 @@ export class MessageHandler {
             if (!isVisible(el)) continue;
             var role = getRole(el);
             if (role) {
+              counter.ref++;
               var name = getAccessibleName(el);
               var states = getStates(el);
               var attrs = getAttributes(el, role);
               var allAttrs = attrs.concat(states);
-              var line = '  '.repeat(depth) + '- ' + role;
+              var line = '  '.repeat(depth) + '[' + counter.ref + '] ' + role;
               if (name) line += ' "' + name.replace(/"/g, '\\\\"') + '"';
               if (allAttrs.length) line += ' [' + allAttrs.join(', ') + ']';
               lines.push(line);
-              var childLines = buildTree(el, depth + 1);
+              var childLines = buildTree(el, depth + 1, counter);
               if (childLines.length) lines = lines.concat(childLines);
             } else {
-              var childLines = buildTree(el, depth);
+              var childLines = buildTree(el, depth, counter);
               if (childLines.length) lines = lines.concat(childLines);
             }
           }
           return lines;
         }
 
-        var fullText = buildTree(document.body, 0).join('\\n');
+        var fullText = buildTree(document.body, 0, { ref: 0 }).join('\\n');
         var totalLength = fullText.length;
         var totalChunks = Math.ceil(totalLength / ${MAX_CHUNK_SIZE}) || 1;
         var chunkNumber = ${chunkNumber};
@@ -515,6 +495,409 @@ export class MessageHandler {
       chunkNumber: chunk,
       totalChunks,
       totalLength,
+    });
+  }
+
+  private static getElementFinderScript(): string {
+    return `
+        var TAG_ROLES = {
+          BUTTON: 'button', IMG: 'img', NAV: 'navigation', MAIN: 'main',
+          HEADER: 'banner', FOOTER: 'contentinfo', ASIDE: 'complementary',
+          FORM: 'form', TABLE: 'table', TR: 'row', TH: 'columnheader',
+          TD: 'cell', UL: 'list', OL: 'list', LI: 'listitem',
+          SELECT: 'combobox', TEXTAREA: 'textbox', ARTICLE: 'article',
+          DIALOG: 'dialog', DETAILS: 'group', SUMMARY: 'button',
+          PROGRESS: 'progressbar', METER: 'meter', OPTION: 'option'
+        };
+
+        var HEADING_TAGS = { H1: 1, H2: 2, H3: 3, H4: 4, H5: 5, H6: 6 };
+
+        function getRole(el) {
+          var tag = el.tagName;
+          if (tag in HEADING_TAGS) return 'heading';
+          if (tag in TAG_ROLES) return TAG_ROLES[tag];
+          if (tag === 'A') return el.hasAttribute('href') ? 'link' : null;
+          if (tag === 'INPUT') {
+            var type = (el.getAttribute('type') || 'text').toLowerCase();
+            if (type === 'hidden') return null;
+            var inputMap = {
+              checkbox: 'checkbox', radio: 'radio', button: 'button',
+              submit: 'button', reset: 'button', image: 'button',
+              range: 'slider', search: 'searchbox'
+            };
+            return inputMap[type] || 'textbox';
+          }
+          if (tag === 'SECTION') {
+            return (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')) ? 'region' : null;
+          }
+          if (isContentEditableElement(el)) return 'textbox';
+          return null;
+        }
+
+        function isVisible(el) {
+          if (el.getAttribute('aria-hidden') === 'true') return false;
+          var style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') return false;
+          return true;
+        }
+
+        function isContentEditableElement(el) {
+          var ce = el.getAttribute('contenteditable');
+          return ce === 'true' || ce === '';
+        }
+
+        function findElementByRef(targetRef) {
+          var counter = { ref: 0 };
+          function walk(node) {
+            var children = node.childNodes;
+            for (var i = 0; i < children.length; i++) {
+              var child = children[i];
+              if (child.nodeType !== Node.ELEMENT_NODE) continue;
+              var el = child;
+              if (!isVisible(el)) continue;
+              var role = getRole(el);
+              if (role) {
+                counter.ref++;
+                if (counter.ref === targetRef) return el;
+              }
+              var found = walk(el);
+              if (found) return found;
+            }
+            return null;
+          }
+          return walk(document.body);
+        }
+    `;
+  }
+
+  private async clickPageElement(
+    correlationId: string,
+    tabId: number,
+    ref: number
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+      (function() {
+        ${MessageHandler.getElementFinderScript()}
+
+        var el = findElementByRef(${Number(ref)});
+        if (!el) {
+          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
+        }
+        el.click();
+        var role = getRole(el);
+        var name = el.getAttribute('aria-label') || el.textContent.trim().substring(0, 50) || role;
+        return { success: true, description: "Clicked " + role + " element: " + name };
+      })();
+      `,
+    });
+
+    const { success, description } = results[0];
+    await this.client.sendResourceToServer({
+      resource: "element-interaction-result",
+      correlationId,
+      success,
+      description,
+    });
+  }
+
+  private async typeIntoPageElement(
+    correlationId: string,
+    tabId: number,
+    ref: number,
+    text: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+      (function() {
+        ${MessageHandler.getElementFinderScript()}
+
+        var el = findElementByRef(${Number(ref)});
+        if (!el) {
+          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
+        }
+        var role = getRole(el);
+        if (role !== 'textbox' && role !== 'searchbox' && el.tagName !== 'TEXTAREA') {
+          return { success: false, description: "Element ref ${Number(ref)} is a " + role + ", not a text input. Only textbox, searchbox, and textarea elements can be typed into." };
+        }
+        el.focus();
+        if (isContentEditableElement(el)) {
+          document.execCommand('selectAll', false, null);
+          document.execCommand('insertText', false, ${JSON.stringify(text)});
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+          var nativeInputValueSetter = Object.getOwnPropertyDescriptor(
+            el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
+            'value'
+          ).set;
+          nativeInputValueSetter.call(el, ${JSON.stringify(text)});
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return { success: true, description: "Typed text into " + role + " element" };
+      })();
+      `,
+    });
+
+    const { success, description } = results[0];
+    await this.client.sendResourceToServer({
+      resource: "element-interaction-result",
+      correlationId,
+      success,
+      description,
+    });
+  }
+
+  private async selectPageOption(
+    correlationId: string,
+    tabId: number,
+    ref: number,
+    value: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+      (function() {
+        ${MessageHandler.getElementFinderScript()}
+
+        var el = findElementByRef(${Number(ref)});
+        if (!el) {
+          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
+        }
+        var role = getRole(el);
+        if (role !== 'combobox' || el.tagName !== 'SELECT') {
+          return { success: false, description: "Element ref ${Number(ref)} is a " + role + ", not a select/combobox element." };
+        }
+        var targetValue = ${JSON.stringify(value)};
+        var options = Array.from(el.options);
+        var match = options.find(function(opt) {
+          return opt.value === targetValue || opt.textContent.trim() === targetValue;
+        });
+        if (!match) {
+          var available = options.map(function(opt) {
+            return opt.value + ' ("' + opt.textContent.trim() + '")';
+          }).join(', ');
+          return { success: false, description: "Option " + JSON.stringify(targetValue) + " not found. Available options: " + available };
+        }
+        el.value = match.value;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return { success: true, description: "Selected option " + JSON.stringify(match.textContent.trim()) + " (value=" + match.value + ")" };
+      })();
+      `,
+    });
+
+    const { success, description } = results[0];
+    await this.client.sendResourceToServer({
+      resource: "element-interaction-result",
+      correlationId,
+      success,
+      description,
+    });
+  }
+
+  private async clearPageInput(
+    correlationId: string,
+    tabId: number,
+    ref: number
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+      (function() {
+        ${MessageHandler.getElementFinderScript()}
+
+        var el = findElementByRef(${Number(ref)});
+        if (!el) {
+          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
+        }
+        var role = getRole(el);
+        if (role !== 'textbox' && role !== 'searchbox' && el.tagName !== 'TEXTAREA') {
+          return { success: false, description: "Element ref ${Number(ref)} is a " + role + ", not a text input. Only textbox, searchbox, and textarea elements can be cleared." };
+        }
+        el.focus();
+        if (isContentEditableElement(el)) {
+          document.execCommand('selectAll', false, null);
+          document.execCommand('delete', false, null);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+          var nativeInputValueSetter = Object.getOwnPropertyDescriptor(
+            el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
+            'value'
+          ).set;
+          nativeInputValueSetter.call(el, '');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return { success: true, description: "Cleared " + role + " element" };
+      })();
+      `,
+    });
+
+    const { success, description } = results[0];
+    await this.client.sendResourceToServer({
+      resource: "element-interaction-result",
+      correlationId,
+      success,
+      description,
+    });
+  }
+
+  private async pressPageKey(
+    correlationId: string,
+    tabId: number,
+    ref: number,
+    key: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+      (function() {
+        ${MessageHandler.getElementFinderScript()}
+
+        var el = findElementByRef(${Number(ref)});
+        if (!el) {
+          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
+        }
+
+        var keyStr = ${JSON.stringify(key)};
+        var parts = keyStr.split('+');
+        var mainKey = parts.pop();
+        var modifierNames = parts.map(function(m) { return m.toLowerCase(); });
+
+        var MODIFIER_ALIASES = {
+          'ctrl': 'control', 'cmd': 'meta', 'command': 'meta'
+        };
+        var ctrlKey = false, shiftKey = false, altKey = false, metaKey = false;
+        for (var i = 0; i < modifierNames.length; i++) {
+          var mod = MODIFIER_ALIASES[modifierNames[i]] || modifierNames[i];
+          if (mod === 'control') ctrlKey = true;
+          else if (mod === 'shift') shiftKey = true;
+          else if (mod === 'alt') altKey = true;
+          else if (mod === 'meta') metaKey = true;
+        }
+
+        var KEY_CODE_MAP = {
+          'Enter': 13, 'Tab': 9, 'Escape': 27, 'Space': 32, ' ': 32,
+          'Backspace': 8, 'Delete': 46,
+          'ArrowUp': 38, 'ArrowDown': 40, 'ArrowLeft': 37, 'ArrowRight': 39,
+          'Home': 36, 'End': 35, 'PageUp': 33, 'PageDown': 34
+        };
+
+        var CODE_MAP = {
+          'Enter': 'Enter', 'Tab': 'Tab', 'Escape': 'Escape', 'Space': 'Space', ' ': 'Space',
+          'Backspace': 'Backspace', 'Delete': 'Delete',
+          'ArrowUp': 'ArrowUp', 'ArrowDown': 'ArrowDown', 'ArrowLeft': 'ArrowLeft', 'ArrowRight': 'ArrowRight',
+          'Home': 'Home', 'End': 'End', 'PageUp': 'PageUp', 'PageDown': 'PageDown'
+        };
+
+        var keyCode = KEY_CODE_MAP[mainKey] || mainKey.toUpperCase().charCodeAt(0);
+        var code = CODE_MAP[mainKey] || (mainKey.length === 1 ? 'Key' + mainKey.toUpperCase() : mainKey);
+
+        var isCharKey = mainKey.length === 1;
+
+        var eventInit = {
+          key: mainKey, code: code, keyCode: keyCode, which: keyCode,
+          ctrlKey: ctrlKey, shiftKey: shiftKey, altKey: altKey, metaKey: metaKey,
+          bubbles: true, cancelable: true
+        };
+
+        el.focus();
+
+        var keydownEvent = new KeyboardEvent('keydown', eventInit);
+        el.dispatchEvent(keydownEvent);
+        var prevented = keydownEvent.defaultPrevented;
+
+        if (isCharKey || mainKey === 'Enter') {
+          el.dispatchEvent(new KeyboardEvent('keypress', eventInit));
+        }
+
+        if (!prevented) {
+          if (mainKey === 'Enter') {
+            var form = el.closest('form');
+            if (form) {
+              if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit();
+              } else {
+                form.submit();
+              }
+            } else if (el.tagName === 'A' || el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') {
+              el.click();
+            }
+          } else if (mainKey === 'Tab') {
+            var focusable = Array.from(document.querySelectorAll(
+              'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )).filter(function(e) {
+              return e.offsetParent !== null;
+            });
+            var idx = focusable.indexOf(el);
+            if (idx !== -1) {
+              var next = shiftKey ? idx - 1 : idx + 1;
+              if (next >= 0 && next < focusable.length) {
+                focusable[next].focus();
+              }
+            }
+          } else if (mainKey === 'Escape') {
+            var dialog = el.closest('dialog[open]');
+            if (dialog) {
+              dialog.close();
+            }
+          } else if (mainKey === ' ' || mainKey === 'Space') {
+            var tag = el.tagName;
+            var role = getRole(el);
+            if (tag === 'BUTTON' || role === 'button' || role === 'checkbox' || role === 'radio') {
+              el.click();
+            }
+          }
+        }
+
+        el.dispatchEvent(new KeyboardEvent('keyup', eventInit));
+
+        var role = getRole(el);
+        var name = el.getAttribute('aria-label') || el.textContent.trim().substring(0, 50) || role;
+        return { success: true, description: "Pressed " + keyStr + " on " + role + " element: " + name };
+      })();
+      `,
+    });
+
+    const { success, description } = results[0];
+    await this.client.sendResourceToServer({
+      resource: "element-interaction-result",
+      correlationId,
+      success,
+      description,
     });
   }
 }
