@@ -15,6 +15,19 @@ jest.mock("../client", () => {
   };
 });
 
+/**
+ * Helper: mock the 3-step executeScript pattern used by executePageAction.
+ * Call 1: params injection (returns undefined)
+ * Call 2: file injection (returns undefined)
+ * Call 3: result read (returns [result])
+ */
+function mockPageActionResult(result: any) {
+  (browser.tabs.executeScript as jest.Mock)
+    .mockResolvedValueOnce(undefined)   // params injection
+    .mockResolvedValueOnce(undefined)   // file injection
+    .mockResolvedValueOnce([result]);   // result read
+}
+
 describe("MessageHandler", () => {
   let messageHandler: MessageHandler;
   let mockClient: jest.Mocked<WebsocketClient>;
@@ -574,17 +587,12 @@ describe("MessageHandler", () => {
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
 
-        const mockScriptResult = [
-          {
-            snapshot: '- heading "Page Title" [level=1]\n- link "Home" [url=https://example.com]',
-            chunkNumber: 1,
-            totalChunks: 1,
-            totalLength: 70,
-          },
-        ];
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue(
-          mockScriptResult
-        );
+        mockPageActionResult({
+          snapshot: '- heading "Page Title" [level=1]\n- link "Home" [url=https://example.com]',
+          chunkNumber: 1,
+          totalChunks: 1,
+          totalLength: 70,
+        });
 
         // Act
         await messageHandler.handleDecodedMessage(request);
@@ -594,7 +602,7 @@ describe("MessageHandler", () => {
         expect(browser.permissions.contains).toHaveBeenCalledWith({
           origins: ["https://example.com/*"],
         });
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "accessibility-snapshot",
           tabId: 123,
@@ -619,17 +627,12 @@ describe("MessageHandler", () => {
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
 
-        const mockScriptResult = [
-          {
-            snapshot: "- text \"chunk 2 content\"",
-            chunkNumber: 2,
-            totalChunks: 3,
-            totalLength: 150000,
-          },
-        ];
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue(
-          mockScriptResult
-        );
+        mockPageActionResult({
+          snapshot: "- text \"chunk 2 content\"",
+          chunkNumber: 2,
+          totalChunks: 3,
+          totalLength: 150000,
+        });
 
         // Act
         await messageHandler.handleDecodedMessage(request);
@@ -757,13 +760,13 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: true, description: "Clicked button element: Submit" },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "element-interaction-result",
           correlationId: "test-correlation-id",
@@ -783,9 +786,9 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: false, description: "Element ref 99 not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
@@ -903,13 +906,13 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: true, description: "Typed text into textbox element" },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "element-interaction-result",
           correlationId: "test-correlation-id",
@@ -930,9 +933,9 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: false, description: "Element ref 1 is a button, not a text input. Only textbox, searchbox, and textarea elements can be typed into." },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
@@ -1016,13 +1019,13 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: true, description: 'Selected option "Canada" (value=ca)' },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "element-interaction-result",
           correlationId: "test-correlation-id",
@@ -1043,9 +1046,9 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: false, description: 'Option "invalid" not found. Available options: us ("United States"), ca ("Canada")' },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
@@ -1128,13 +1131,13 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: true, description: "Cleared textbox element" },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "element-interaction-result",
           correlationId: "test-correlation-id",
@@ -1154,9 +1157,9 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: false, description: "Element ref 2 is a button, not a text input. Only textbox, searchbox, and textarea elements can be cleared." },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
@@ -1238,13 +1241,13 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: true, description: "Typed text into textbox element" },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "element-interaction-result",
           correlationId: "test-correlation-id",
@@ -1264,13 +1267,13 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: true, description: "Cleared textbox element" },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "element-interaction-result",
           correlationId: "test-correlation-id",
@@ -1291,21 +1294,16 @@ describe("MessageHandler", () => {
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
 
-        const mockScriptResult = [
-          {
-            snapshot: '[1] textbox "Write something..." [value=Hello world]',
-            chunkNumber: 1,
-            totalChunks: 1,
-            totalLength: 55,
-          },
-        ];
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue(
-          mockScriptResult
-        );
+        mockPageActionResult({
+          snapshot: '[1] textbox "Write something..." [value=Hello world]',
+          chunkNumber: 1,
+          totalChunks: 1,
+          totalLength: 55,
+        });
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "accessibility-snapshot",
           tabId: 123,
@@ -1331,13 +1329,13 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: true, description: "Pressed Enter on textbox element: Search" },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "element-interaction-result",
           correlationId: "test-correlation-id",
@@ -1358,13 +1356,13 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: true, description: "Pressed Shift+Tab on textbox element: Name" },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
-        expect(browser.tabs.executeScript).toHaveBeenCalled();
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "element-interaction-result",
           correlationId: "test-correlation-id",
@@ -1385,9 +1383,9 @@ describe("MessageHandler", () => {
         const mockTab = { id: 123, url: "https://example.com" };
         (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
         (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
-        (browser.tabs.executeScript as jest.Mock).mockResolvedValue([
+        mockPageActionResult(
           { success: false, description: "Element ref 99 not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." },
-        ]);
+        );
 
         await messageHandler.handleDecodedMessage(request);
 
