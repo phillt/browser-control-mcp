@@ -356,152 +356,13 @@ export class MessageHandler {
 
     await this.checkForUrlPermission(tab.url);
 
-    const MAX_CHUNK_SIZE = 50_000;
-    const results = await browser.tabs.executeScript(tabId, {
-      code: `
-      (function() {
-        ${MessageHandler.getElementFinderScript()}
-
-        function getAccessibleName(el) {
-          var ariaLabel = el.getAttribute('aria-label');
-          if (ariaLabel) return ariaLabel.trim();
-
-          var labelledBy = el.getAttribute('aria-labelledby');
-          if (labelledBy) {
-            var parts = labelledBy.split(/\\s+/).map(function(id) {
-              var labelRef = document.getElementById(id);
-              return labelRef ? labelRef.textContent.trim() : '';
-            }).filter(Boolean);
-            if (parts.length) return parts.join(' ');
-          }
-
-          var tag = el.tagName;
-          if (tag === 'IMG') {
-            var alt = el.getAttribute('alt');
-            if (alt !== null) return alt.trim();
-          }
-
-          if (tag === 'OPTION') {
-            return (el.textContent || '').trim();
-          }
-
-          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' ||
-              el.getAttribute('contenteditable') === 'true' || el.getAttribute('contenteditable') === '') {
-            var id = el.getAttribute('id');
-            if (id) {
-              var label = document.querySelector('label[for="' + CSS.escape(id) + '"]');
-              if (label) return label.textContent.trim();
-            }
-            var placeholder = el.getAttribute('placeholder');
-            if (placeholder) return placeholder.trim();
-            var dataPlaceholder = el.getAttribute('data-placeholder');
-            if (dataPlaceholder) return dataPlaceholder.trim();
-          }
-
-          var title = el.getAttribute('title');
-          if (title) return title.trim();
-
-          var textTags = ['BUTTON', 'A', 'SUMMARY', 'LI',
-            'H1', 'H2', 'H3', 'H4', 'H5', 'H6'];
-          if (textTags.indexOf(tag) !== -1) {
-            var text = el.textContent.trim();
-            if (text.length > 200) text = text.substring(0, 200) + '...';
-            return text;
-          }
-
-          return '';
-        }
-
-        function getStates(el) {
-          var states = [];
-          if (el.disabled) states.push('disabled');
-          if (el.checked) states.push('checked');
-          if (el.required) states.push('required');
-          if (el.readOnly) states.push('readonly');
-          if (el.selected) states.push('selected');
-          var ariaExpanded = el.getAttribute('aria-expanded');
-          if (ariaExpanded === 'true') states.push('expanded');
-          else if (ariaExpanded === 'false') states.push('collapsed');
-          var ariaSelected = el.getAttribute('aria-selected');
-          if (ariaSelected === 'true') states.push('selected');
-          var ariaPressed = el.getAttribute('aria-pressed');
-          if (ariaPressed === 'true') states.push('pressed');
-          return states;
-        }
-
-        function getAttributes(el, role) {
-          var attrs = [];
-          if (role === 'heading') {
-            attrs.push('level=' + HEADING_TAGS[el.tagName]);
-          }
-          if (role === 'link' && el.href) {
-            attrs.push('url=' + el.href);
-          }
-          if (role === 'textbox' || role === 'searchbox' || role === 'combobox') {
-            var val;
-            if (typeof el.value === 'string') {
-              val = el.value.substring(0, 100);
-            } else {
-              val = (el.textContent || '').trim().substring(0, 100);
-            }
-            if (val) attrs.push('value=' + val);
-          }
-          if (role === 'option') {
-            var optVal = el.getAttribute('value');
-            if (optVal !== null) attrs.push('value=' + optVal);
-          }
-          return attrs;
-        }
-
-        function buildTree(node, depth, counter) {
-          var lines = [];
-          var children = node.childNodes;
-          for (var i = 0; i < children.length; i++) {
-            var child = children[i];
-            if (child.nodeType === Node.TEXT_NODE) {
-              var text = child.textContent.trim();
-              if (text) {
-                if (text.length > 200) text = text.substring(0, 200) + '...';
-                lines.push('  '.repeat(depth) + '- text "' + text.replace(/"/g, '\\\\"') + '"');
-              }
-              continue;
-            }
-            if (child.nodeType !== Node.ELEMENT_NODE) continue;
-            var el = child;
-            if (!isVisible(el)) continue;
-            var role = getRole(el);
-            if (role) {
-              counter.ref++;
-              var name = getAccessibleName(el);
-              var states = getStates(el);
-              var attrs = getAttributes(el, role);
-              var allAttrs = attrs.concat(states);
-              var line = '  '.repeat(depth) + '[' + counter.ref + '] ' + role;
-              if (name) line += ' "' + name.replace(/"/g, '\\\\"') + '"';
-              if (allAttrs.length) line += ' [' + allAttrs.join(', ') + ']';
-              lines.push(line);
-              var childLines = buildTree(el, depth + 1, counter);
-              if (childLines.length) lines = lines.concat(childLines);
-            } else {
-              var childLines = buildTree(el, depth, counter);
-              if (childLines.length) lines = lines.concat(childLines);
-            }
-          }
-          return lines;
-        }
-
-        var fullText = buildTree(document.body, 0, { ref: 0 }).join('\\n');
-        var totalLength = fullText.length;
-        var totalChunks = Math.ceil(totalLength / ${MAX_CHUNK_SIZE}) || 1;
-        var chunkNumber = ${chunkNumber};
-        var start = (chunkNumber - 1) * ${MAX_CHUNK_SIZE};
-        var snapshot = fullText.substring(start, start + ${MAX_CHUNK_SIZE});
-        return { snapshot: snapshot, chunkNumber: chunkNumber, totalChunks: totalChunks, totalLength: totalLength };
-      })();
-      `,
+    const result = await this.executePageAction(tabId, {
+      action: "snapshot",
+      chunkNumber,
+      maxChunkSize: 50_000,
     });
 
-    const { snapshot, chunkNumber: chunk, totalChunks, totalLength } = results[0];
+    const { snapshot, chunkNumber: chunk, totalChunks, totalLength } = result;
     await this.client.sendResourceToServer({
       resource: "accessibility-snapshot",
       tabId,
@@ -513,76 +374,15 @@ export class MessageHandler {
     });
   }
 
-  private static getElementFinderScript(): string {
-    return `
-        var TAG_ROLES = {
-          BUTTON: 'button', IMG: 'img', NAV: 'navigation', MAIN: 'main',
-          HEADER: 'banner', FOOTER: 'contentinfo', ASIDE: 'complementary',
-          FORM: 'form', TABLE: 'table', TR: 'row', TH: 'columnheader',
-          TD: 'cell', UL: 'list', OL: 'list', LI: 'listitem',
-          SELECT: 'combobox', TEXTAREA: 'textbox', ARTICLE: 'article',
-          DIALOG: 'dialog', DETAILS: 'group', SUMMARY: 'button',
-          PROGRESS: 'progressbar', METER: 'meter', OPTION: 'option'
-        };
-
-        var HEADING_TAGS = { H1: 1, H2: 2, H3: 3, H4: 4, H5: 5, H6: 6 };
-
-        function getRole(el) {
-          var tag = el.tagName;
-          if (tag in HEADING_TAGS) return 'heading';
-          if (tag in TAG_ROLES) return TAG_ROLES[tag];
-          if (tag === 'A') return el.hasAttribute('href') ? 'link' : null;
-          if (tag === 'INPUT') {
-            var type = (el.getAttribute('type') || 'text').toLowerCase();
-            if (type === 'hidden') return null;
-            var inputMap = {
-              checkbox: 'checkbox', radio: 'radio', button: 'button',
-              submit: 'button', reset: 'button', image: 'button',
-              range: 'slider', search: 'searchbox'
-            };
-            return inputMap[type] || 'textbox';
-          }
-          if (tag === 'SECTION') {
-            return (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')) ? 'region' : null;
-          }
-          if (isContentEditableElement(el)) return 'textbox';
-          return null;
-        }
-
-        function isVisible(el) {
-          if (el.getAttribute('aria-hidden') === 'true') return false;
-          var style = window.getComputedStyle(el);
-          if (style.display === 'none' || style.visibility === 'hidden') return false;
-          return true;
-        }
-
-        function isContentEditableElement(el) {
-          var ce = el.getAttribute('contenteditable');
-          return ce === 'true' || ce === '';
-        }
-
-        function findElementByRef(targetRef) {
-          var counter = { ref: 0 };
-          function walk(node) {
-            var children = node.childNodes;
-            for (var i = 0; i < children.length; i++) {
-              var child = children[i];
-              if (child.nodeType !== Node.ELEMENT_NODE) continue;
-              var el = child;
-              if (!isVisible(el)) continue;
-              var role = getRole(el);
-              if (role) {
-                counter.ref++;
-                if (counter.ref === targetRef) return el;
-              }
-              var found = walk(el);
-              if (found) return found;
-            }
-            return null;
-          }
-          return walk(document.body);
-        }
-    `;
+  private async executePageAction(tabId: number, params: Record<string, any>): Promise<any> {
+    await browser.tabs.executeScript(tabId, {
+      code: `window.__bcmcpParams = ${JSON.stringify(params)};`,
+    });
+    await browser.tabs.executeScript(tabId, { file: "dist/page-actions.js" });
+    const results = await browser.tabs.executeScript(tabId, {
+      code: "window.__bcmcpResult",
+    });
+    return results[0];
   }
 
   private async clickPageElement(
@@ -597,29 +397,16 @@ export class MessageHandler {
 
     await this.checkForUrlPermission(tab.url);
 
-    const results = await browser.tabs.executeScript(tabId, {
-      code: `
-      (function() {
-        ${MessageHandler.getElementFinderScript()}
-
-        var el = findElementByRef(${Number(ref)});
-        if (!el) {
-          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
-        }
-        el.click();
-        var role = getRole(el);
-        var name = el.getAttribute('aria-label') || el.textContent.trim().substring(0, 50) || role;
-        return { success: true, description: "Clicked " + role + " element: " + name };
-      })();
-      `,
+    const result = await this.executePageAction(tabId, {
+      action: "click",
+      ref: Number(ref),
     });
 
-    const { success, description } = results[0];
     await this.client.sendResourceToServer({
       resource: "element-interaction-result",
       correlationId,
-      success,
-      description,
+      success: result.success,
+      description: result.description,
     });
   }
 
@@ -636,44 +423,17 @@ export class MessageHandler {
 
     await this.checkForUrlPermission(tab.url);
 
-    const results = await browser.tabs.executeScript(tabId, {
-      code: `
-      (function() {
-        ${MessageHandler.getElementFinderScript()}
-
-        var el = findElementByRef(${Number(ref)});
-        if (!el) {
-          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
-        }
-        var role = getRole(el);
-        if (role !== 'textbox' && role !== 'searchbox' && el.tagName !== 'TEXTAREA') {
-          return { success: false, description: "Element ref ${Number(ref)} is a " + role + ", not a text input. Only textbox, searchbox, and textarea elements can be typed into." };
-        }
-        el.focus();
-        if (isContentEditableElement(el)) {
-          document.execCommand('selectAll', false, null);
-          document.execCommand('insertText', false, ${JSON.stringify(text)});
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-        } else {
-          var nativeInputValueSetter = Object.getOwnPropertyDescriptor(
-            el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
-            'value'
-          ).set;
-          nativeInputValueSetter.call(el, ${JSON.stringify(text)});
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          el.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        return { success: true, description: "Typed text into " + role + " element" };
-      })();
-      `,
+    const result = await this.executePageAction(tabId, {
+      action: "type",
+      ref: Number(ref),
+      text,
     });
 
-    const { success, description } = results[0];
     await this.client.sendResourceToServer({
       resource: "element-interaction-result",
       correlationId,
-      success,
-      description,
+      success: result.success,
+      description: result.description,
     });
   }
 
@@ -690,44 +450,17 @@ export class MessageHandler {
 
     await this.checkForUrlPermission(tab.url);
 
-    const results = await browser.tabs.executeScript(tabId, {
-      code: `
-      (function() {
-        ${MessageHandler.getElementFinderScript()}
-
-        var el = findElementByRef(${Number(ref)});
-        if (!el) {
-          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
-        }
-        var role = getRole(el);
-        if (role !== 'combobox' || el.tagName !== 'SELECT') {
-          return { success: false, description: "Element ref ${Number(ref)} is a " + role + ", not a select/combobox element." };
-        }
-        var targetValue = ${JSON.stringify(value)};
-        var options = Array.from(el.options);
-        var match = options.find(function(opt) {
-          return opt.value === targetValue || opt.textContent.trim() === targetValue;
-        });
-        if (!match) {
-          var available = options.map(function(opt) {
-            return opt.value + ' ("' + opt.textContent.trim() + '")';
-          }).join(', ');
-          return { success: false, description: "Option " + JSON.stringify(targetValue) + " not found. Available options: " + available };
-        }
-        el.value = match.value;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        return { success: true, description: "Selected option " + JSON.stringify(match.textContent.trim()) + " (value=" + match.value + ")" };
-      })();
-      `,
+    const result = await this.executePageAction(tabId, {
+      action: "select",
+      ref: Number(ref),
+      value,
     });
 
-    const { success, description } = results[0];
     await this.client.sendResourceToServer({
       resource: "element-interaction-result",
       correlationId,
-      success,
-      description,
+      success: result.success,
+      description: result.description,
     });
   }
 
@@ -743,44 +476,16 @@ export class MessageHandler {
 
     await this.checkForUrlPermission(tab.url);
 
-    const results = await browser.tabs.executeScript(tabId, {
-      code: `
-      (function() {
-        ${MessageHandler.getElementFinderScript()}
-
-        var el = findElementByRef(${Number(ref)});
-        if (!el) {
-          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
-        }
-        var role = getRole(el);
-        if (role !== 'textbox' && role !== 'searchbox' && el.tagName !== 'TEXTAREA') {
-          return { success: false, description: "Element ref ${Number(ref)} is a " + role + ", not a text input. Only textbox, searchbox, and textarea elements can be cleared." };
-        }
-        el.focus();
-        if (isContentEditableElement(el)) {
-          document.execCommand('selectAll', false, null);
-          document.execCommand('delete', false, null);
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-        } else {
-          var nativeInputValueSetter = Object.getOwnPropertyDescriptor(
-            el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
-            'value'
-          ).set;
-          nativeInputValueSetter.call(el, '');
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          el.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        return { success: true, description: "Cleared " + role + " element" };
-      })();
-      `,
+    const result = await this.executePageAction(tabId, {
+      action: "clear",
+      ref: Number(ref),
     });
 
-    const { success, description } = results[0];
     await this.client.sendResourceToServer({
       resource: "element-interaction-result",
       correlationId,
-      success,
-      description,
+      success: result.success,
+      description: result.description,
     });
   }
 
@@ -797,122 +502,17 @@ export class MessageHandler {
 
     await this.checkForUrlPermission(tab.url);
 
-    const results = await browser.tabs.executeScript(tabId, {
-      code: `
-      (function() {
-        ${MessageHandler.getElementFinderScript()}
-
-        var el = findElementByRef(${Number(ref)});
-        if (!el) {
-          return { success: false, description: "Element ref ${Number(ref)} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again." };
-        }
-
-        var keyStr = ${JSON.stringify(key)};
-        var parts = keyStr.split('+');
-        var mainKey = parts.pop();
-        var modifierNames = parts.map(function(m) { return m.toLowerCase(); });
-
-        var MODIFIER_ALIASES = {
-          'ctrl': 'control', 'cmd': 'meta', 'command': 'meta'
-        };
-        var ctrlKey = false, shiftKey = false, altKey = false, metaKey = false;
-        for (var i = 0; i < modifierNames.length; i++) {
-          var mod = MODIFIER_ALIASES[modifierNames[i]] || modifierNames[i];
-          if (mod === 'control') ctrlKey = true;
-          else if (mod === 'shift') shiftKey = true;
-          else if (mod === 'alt') altKey = true;
-          else if (mod === 'meta') metaKey = true;
-        }
-
-        var KEY_CODE_MAP = {
-          'Enter': 13, 'Tab': 9, 'Escape': 27, 'Space': 32, ' ': 32,
-          'Backspace': 8, 'Delete': 46,
-          'ArrowUp': 38, 'ArrowDown': 40, 'ArrowLeft': 37, 'ArrowRight': 39,
-          'Home': 36, 'End': 35, 'PageUp': 33, 'PageDown': 34
-        };
-
-        var CODE_MAP = {
-          'Enter': 'Enter', 'Tab': 'Tab', 'Escape': 'Escape', 'Space': 'Space', ' ': 'Space',
-          'Backspace': 'Backspace', 'Delete': 'Delete',
-          'ArrowUp': 'ArrowUp', 'ArrowDown': 'ArrowDown', 'ArrowLeft': 'ArrowLeft', 'ArrowRight': 'ArrowRight',
-          'Home': 'Home', 'End': 'End', 'PageUp': 'PageUp', 'PageDown': 'PageDown'
-        };
-
-        var keyCode = KEY_CODE_MAP[mainKey] || mainKey.toUpperCase().charCodeAt(0);
-        var code = CODE_MAP[mainKey] || (mainKey.length === 1 ? 'Key' + mainKey.toUpperCase() : mainKey);
-
-        var isCharKey = mainKey.length === 1;
-
-        var eventInit = {
-          key: mainKey, code: code, keyCode: keyCode, which: keyCode,
-          ctrlKey: ctrlKey, shiftKey: shiftKey, altKey: altKey, metaKey: metaKey,
-          bubbles: true, cancelable: true
-        };
-
-        el.focus();
-
-        var keydownEvent = new KeyboardEvent('keydown', eventInit);
-        el.dispatchEvent(keydownEvent);
-        var prevented = keydownEvent.defaultPrevented;
-
-        if (isCharKey || mainKey === 'Enter') {
-          el.dispatchEvent(new KeyboardEvent('keypress', eventInit));
-        }
-
-        if (!prevented) {
-          if (mainKey === 'Enter') {
-            var form = el.closest('form');
-            if (form) {
-              if (typeof form.requestSubmit === 'function') {
-                form.requestSubmit();
-              } else {
-                form.submit();
-              }
-            } else if (el.tagName === 'A' || el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') {
-              el.click();
-            }
-          } else if (mainKey === 'Tab') {
-            var focusable = Array.from(document.querySelectorAll(
-              'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-            )).filter(function(e) {
-              return e.offsetParent !== null;
-            });
-            var idx = focusable.indexOf(el);
-            if (idx !== -1) {
-              var next = shiftKey ? idx - 1 : idx + 1;
-              if (next >= 0 && next < focusable.length) {
-                focusable[next].focus();
-              }
-            }
-          } else if (mainKey === 'Escape') {
-            var dialog = el.closest('dialog[open]');
-            if (dialog) {
-              dialog.close();
-            }
-          } else if (mainKey === ' ' || mainKey === 'Space') {
-            var tag = el.tagName;
-            var role = getRole(el);
-            if (tag === 'BUTTON' || role === 'button' || role === 'checkbox' || role === 'radio') {
-              el.click();
-            }
-          }
-        }
-
-        el.dispatchEvent(new KeyboardEvent('keyup', eventInit));
-
-        var role = getRole(el);
-        var name = el.getAttribute('aria-label') || el.textContent.trim().substring(0, 50) || role;
-        return { success: true, description: "Pressed " + keyStr + " on " + role + " element: " + name };
-      })();
-      `,
+    const result = await this.executePageAction(tabId, {
+      action: "pressKey",
+      ref: Number(ref),
+      key,
     });
 
-    const { success, description } = results[0];
     await this.client.sendResourceToServer({
       resource: "element-interaction-result",
       correlationId,
-      success,
-      description,
+      success: result.success,
+      description: result.description,
     });
   }
 }
