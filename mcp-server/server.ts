@@ -219,6 +219,7 @@ mcpServer.tool(
     Get an accessibility tree snapshot of a web page by tab ID.
     Returns a structured text representation showing roles, names, states, landmarks, links, buttons, and images — similar to what a screen reader sees.
     For large pages, the snapshot is chunked. If totalChunks > 1, use "get-tab-accessibility-snapshot-chunk" to fetch additional chunks.
+    For complex pages with many elements, consider using "get-tab-accessibility-overview" first to see a compact landmark overview, then drill into specific sections with "get-tab-accessibility-section".
   `,
   { tabId: z.number() },
   async ({ tabId }) => {
@@ -227,7 +228,7 @@ mcpServer.tool(
     if (result.totalChunks > 1) {
       hint.push({
         type: "text",
-        text: `This is chunk 1 of ${result.totalChunks} (total length: ${result.totalLength} characters). Use "get-tab-accessibility-snapshot-chunk" with chunkNumber to fetch additional chunks.`,
+        text: `This is chunk 1 of ${result.totalChunks} (total length: ${result.totalLength} characters). Use "get-tab-accessibility-snapshot-chunk" with chunkNumber to fetch additional chunks. Tip: For large pages, use "get-tab-accessibility-overview" to see a compact section summary first.`,
       });
     }
     return {
@@ -238,9 +239,21 @@ mcpServer.tool(
 
 mcpServer.tool(
   "get-tab-accessibility-snapshot-chunk",
-  "Get a specific chunk of an accessibility tree snapshot (use after get-tab-accessibility-snapshot indicates multiple chunks)",
-  { tabId: z.number(), chunkNumber: z.number() },
-  async ({ tabId, chunkNumber }) => {
+  "Get a specific chunk of an accessibility tree snapshot (use after get-tab-accessibility-snapshot or get-tab-accessibility-section indicates multiple chunks). Optionally scope to a section by providing ref.",
+  { tabId: z.number(), chunkNumber: z.number(), ref: z.number().optional() },
+  async ({ tabId, chunkNumber, ref }) => {
+    if (ref !== undefined) {
+      const result = await browserApi.getAccessibilitySection(tabId, ref, chunkNumber);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Section ref=${ref}, chunk ${result.chunkNumber} of ${result.totalChunks} (total length: ${result.totalLength} characters).`,
+          },
+          { type: "text", text: result.snapshot },
+        ],
+      };
+    }
     const result = await browserApi.getAccessibilitySnapshot(tabId, chunkNumber);
     return {
       content: [
@@ -250,6 +263,47 @@ mcpServer.tool(
         },
         { type: "text", text: result.snapshot },
       ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "get-tab-accessibility-overview",
+  `
+    Get a compact overview of a web page's landmark sections (navigation, main, banner, sidebar, footer, etc.) with hints about what's inside each.
+    Use this first on complex pages to see a "table of contents" with ref numbers, then drill into specific sections with "get-tab-accessibility-section".
+    Each section shows its landmark role, name, and a summary of interactive elements and headings inside it.
+    Ref numbers are globally consistent with the full accessibility snapshot, so elements can be clicked/typed immediately.
+  `,
+  { tabId: z.number() },
+  async ({ tabId }) => {
+    const result = await browserApi.getAccessibilityOverview(tabId);
+    return {
+      content: [{ type: "text", text: result.overview }],
+    };
+  }
+);
+
+mcpServer.tool(
+  "get-tab-accessibility-section",
+  `
+    Get the full accessibility tree for a specific section of the page, identified by its ref number from the overview or snapshot.
+    Returns the same detailed format as get-tab-accessibility-snapshot but scoped to just that element's subtree.
+    Ref numbers are globally consistent — you can use click/type/etc. tools immediately on any ref from the result.
+    For large sections, the result is chunked. If totalChunks > 1, use "get-tab-accessibility-snapshot-chunk" with the same ref to fetch additional chunks.
+  `,
+  { tabId: z.number(), ref: z.number() },
+  async ({ tabId, ref }) => {
+    const result = await browserApi.getAccessibilitySection(tabId, ref, 1);
+    const hint: { type: "text"; text: string }[] = [];
+    if (result.totalChunks > 1) {
+      hint.push({
+        type: "text",
+        text: `This is chunk 1 of ${result.totalChunks} (total length: ${result.totalLength} characters). Use "get-tab-accessibility-snapshot-chunk" with chunkNumber and ref=${ref} to fetch additional chunks.`,
+      });
+    }
+    return {
+      content: [...hint, { type: "text", text: result.snapshot }],
     };
   }
 );

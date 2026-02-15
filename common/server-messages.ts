@@ -50,6 +50,19 @@ export interface GetAccessibilitySnapshotServerMessage extends ServerMessageBase
   cmd: "get-accessibility-snapshot";
   tabId: number;
   chunkNumber: number;
+  ref?: number;
+}
+
+export interface GetAccessibilityOverviewServerMessage extends ServerMessageBase {
+  cmd: "get-accessibility-overview";
+  tabId: number;
+}
+
+export interface GetAccessibilitySectionServerMessage extends ServerMessageBase {
+  cmd: "get-accessibility-section";
+  tabId: number;
+  ref: number;
+  chunkNumber: number;
 }
 
 export interface ClickPageElementServerMessage extends ServerMessageBase {
@@ -95,6 +108,8 @@ export type ServerMessage =
   | FindHighlightServerMessage
   | GroupTabsServerMessage
   | GetAccessibilitySnapshotServerMessage
+  | GetAccessibilityOverviewServerMessage
+  | GetAccessibilitySectionServerMessage
   | ClickPageElementServerMessage
   | TypeIntoPageElementServerMessage
   | SelectPageOptionServerMessage

@@ -73,6 +73,8 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "find-highlight": "find-highlight-in-browser-tab",
   "group-tabs": "reorder-browser-tabs",
   "get-accessibility-snapshot": "get-tab-accessibility-snapshot",
+  "get-accessibility-overview": "get-tab-accessibility-snapshot",
+  "get-accessibility-section": "get-tab-accessibility-snapshot",
   "click-page-element": "interact-with-page-content",
   "type-into-page-element": "interact-with-page-content",
   "select-page-option": "interact-with-page-content",

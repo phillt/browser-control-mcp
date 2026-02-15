@@ -57,6 +57,12 @@ export class MessageHandler {
       case "get-accessibility-snapshot":
         await this.sendAccessibilitySnapshot(req.correlationId, req.tabId, req.chunkNumber);
         break;
+      case "get-accessibility-overview":
+        await this.sendAccessibilityOverview(req.correlationId, req.tabId);
+        break;
+      case "get-accessibility-section":
+        await this.sendAccessibilitySection(req.correlationId, req.tabId, req.ref, req.chunkNumber);
+        break;
       case "click-page-element":
         await this.clickPageElement(req.correlationId, req.tabId, req.ref);
         break;
@@ -365,6 +371,65 @@ export class MessageHandler {
     const { snapshot, chunkNumber: chunk, totalChunks, totalLength } = result;
     await this.client.sendResourceToServer({
       resource: "accessibility-snapshot",
+      tabId,
+      correlationId,
+      snapshot,
+      chunkNumber: chunk,
+      totalChunks,
+      totalLength,
+    });
+  }
+
+  private async sendAccessibilityOverview(
+    correlationId: string,
+    tabId: number
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const result = await this.executePageAction(tabId, {
+      action: "overview",
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "accessibility-overview",
+      tabId,
+      correlationId,
+      overview: result.overview,
+    });
+  }
+
+  private async sendAccessibilitySection(
+    correlationId: string,
+    tabId: number,
+    ref: number,
+    chunkNumber: number
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const result = await this.executePageAction(tabId, {
+      action: "snapshot-section",
+      ref: Number(ref),
+      chunkNumber,
+      maxChunkSize: 50_000,
+    });
+
+    if (result.error) {
+      throw new Error(result.error);
+    }
+
+    const { snapshot, chunkNumber: chunk, totalChunks, totalLength } = result;
+    await this.client.sendResourceToServer({
+      resource: "accessibility-section",
       tabId,
       correlationId,
       snapshot,

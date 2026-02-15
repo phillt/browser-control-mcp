@@ -1316,6 +1316,284 @@ describe("MessageHandler", () => {
       });
     });
 
+    describe("get-accessibility-overview command", () => {
+      it("should return an accessibility overview with correct resource fields", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-overview",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+
+        mockPageActionResult({
+          overview: 'Page overview (15 interactive elements):\n\n[1] navigation "Main Menu" — 5 links\n[10] main "Content" — 3 buttons, 2 links',
+        });
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.get).toHaveBeenCalledWith(123);
+        expect(browser.permissions.contains).toHaveBeenCalledWith({
+          origins: ["https://example.com/*"],
+        });
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "accessibility-overview",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+          overview: expect.stringContaining("Page overview"),
+        });
+      });
+
+      it("should throw an error if tab URL domain is in deny list", async () => {
+        const configWithDenyList: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: ["example.com"],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDenyList,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-overview",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Domain in tab URL is in the deny list");
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if permissions are denied", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-overview",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(false);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow();
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if tool is disabled", async () => {
+        const configWithDisabled: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": false,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: [],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDisabled,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-overview",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+        };
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow(
+          "Command 'get-accessibility-overview' is disabled in extension settings"
+        );
+      });
+    });
+
+    describe("get-accessibility-section command", () => {
+      it("should return a scoped accessibility section with correct resource fields", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-section",
+          tabId: 123,
+          ref: 5,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+
+        mockPageActionResult({
+          snapshot: '[5] main "Content"\n  [6] heading "Welcome" [level=1]\n  [7] link "Get Started" [url=https://example.com/start]',
+          chunkNumber: 1,
+          totalChunks: 1,
+          totalLength: 100,
+        });
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.get).toHaveBeenCalledWith(123);
+        expect(browser.permissions.contains).toHaveBeenCalledWith({
+          origins: ["https://example.com/*"],
+        });
+        expect(browser.tabs.executeScript).toHaveBeenCalledTimes(3);
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "accessibility-section",
+          tabId: 123,
+          correlationId: "test-correlation-id",
+          snapshot: expect.stringContaining("main"),
+          chunkNumber: 1,
+          totalChunks: 1,
+          totalLength: 100,
+        });
+      });
+
+      it("should throw an error if tab URL domain is in deny list", async () => {
+        const configWithDenyList: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": true,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: ["example.com"],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDenyList,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-section",
+          tabId: 123,
+          ref: 5,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Domain in tab URL is in the deny list");
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if permissions are denied", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-section",
+          tabId: 123,
+          ref: 5,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(false);
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow();
+        expect(browser.tabs.executeScript).not.toHaveBeenCalled();
+      });
+
+      it("should throw an error if tool is disabled", async () => {
+        const configWithDisabled: ExtensionConfig = {
+          secret: "test-secret",
+          toolSettings: {
+            "open-browser-tab": true,
+            "close-browser-tabs": true,
+            "get-list-of-open-tabs": true,
+            "get-recent-browser-history": true,
+            "get-tab-web-content": true,
+            "reorder-browser-tabs": true,
+            "find-highlight-in-browser-tab": true,
+            "get-tab-accessibility-snapshot": false,
+            "interact-with-page-content": true,
+          },
+          domainDenyList: [],
+          ports: [8089],
+          auditLog: [],
+        };
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({
+          config: configWithDisabled,
+        });
+
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-section",
+          tabId: 123,
+          ref: 5,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow(
+          "Command 'get-accessibility-section' is disabled in extension settings"
+        );
+      });
+
+      it("should throw an error if element ref is not found", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "get-accessibility-section",
+          tabId: 123,
+          ref: 999,
+          chunkNumber: 1,
+          correlationId: "test-correlation-id",
+        };
+
+        const mockTab = { id: 123, url: "https://example.com" };
+        (browser.tabs.get as jest.Mock).mockResolvedValue(mockTab);
+        (browser.permissions.contains as jest.Mock).mockResolvedValue(true);
+
+        mockPageActionResult({
+          error: "Element ref 999 not found. The page may have changed since the last snapshot.",
+        });
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Element ref 999 not found");
+      });
+    });
+
     describe("press-page-key command", () => {
       it("should press a key and send result to server", async () => {
         const request: ServerMessageRequest = {

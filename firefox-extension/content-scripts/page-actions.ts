@@ -22,6 +22,7 @@ interface PageActionResult {
   success?: boolean;
   description?: string;
   snapshot?: string;
+  overview?: string;
   chunkNumber?: number;
   totalChunks?: number;
   totalLength?: number;
@@ -110,6 +111,58 @@ function isVisible(el: Element): boolean {
   const style = window.getComputedStyle(el);
   if (style.display === "none" || style.visibility === "hidden") return false;
   return true;
+}
+
+/**
+ * Simulate a realistic click on an element with the full pointer/mouse event
+ * sequence that modern SPA frameworks (React, etc.) expect. This replaces bare
+ * `HTMLElement.click()` calls which don't carry coordinates or pointer events.
+ */
+function simulateClick(el: Element): void {
+  const htmlEl = el as HTMLElement;
+
+  // 1. Scroll into view
+  htmlEl.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" });
+
+  // 2. Calculate center coordinates
+  const rect = htmlEl.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+
+  // 3. Resolve the actual innermost element at those coordinates,
+  //    like a real browser click does via hit-testing.
+  const hitTarget = document.elementFromPoint(x, y) || el;
+
+  const shared: MouseEventInit = {
+    bubbles: true,
+    cancelable: true,
+    view: window,
+    clientX: x,
+    clientY: y,
+    button: 0,
+    buttons: 1,
+  };
+
+  // 4. Hover sequence (establishes pointer presence)
+  hitTarget.dispatchEvent(new PointerEvent("pointerover", { ...shared, pointerId: 1, isPrimary: true }));
+  hitTarget.dispatchEvent(new MouseEvent("mouseover", shared));
+  hitTarget.dispatchEvent(new PointerEvent("pointermove", { ...shared, pointerId: 1, isPrimary: true }));
+  hitTarget.dispatchEvent(new MouseEvent("mousemove", shared));
+
+  // 5. Press sequence
+  hitTarget.dispatchEvent(new PointerEvent("pointerdown", { ...shared, pointerId: 1, isPrimary: true }));
+  hitTarget.dispatchEvent(new MouseEvent("mousedown", shared));
+
+  // 6. Focus the element (between mousedown and mouseup, like browsers do)
+  (hitTarget as HTMLElement).focus();
+
+  // 7. Release sequence
+  const releaseShared = { ...shared, buttons: 0 };
+  hitTarget.dispatchEvent(new PointerEvent("pointerup", { ...releaseShared, pointerId: 1, isPrimary: true }));
+  hitTarget.dispatchEvent(new MouseEvent("mouseup", releaseShared));
+
+  // 8. Click event
+  hitTarget.dispatchEvent(new MouseEvent("click", releaseShared));
 }
 
 function isContentEditableElement(el: Element): boolean {
@@ -271,6 +324,269 @@ function buildSnapshot(params: PageActionParams): PageActionResult {
 }
 
 // ---------------------------------------------------------------------------
+// Action: overview
+// ---------------------------------------------------------------------------
+
+const LANDMARK_ROLES = new Set([
+  "banner",
+  "navigation",
+  "main",
+  "complementary",
+  "contentinfo",
+  "search",
+  "form",
+  "region",
+  "article",
+]);
+
+interface LandmarkInfo {
+  ref: number;
+  role: string;
+  name: string;
+  depth: number;
+  element: Element;
+  children: LandmarkInfo[];
+  interactiveCounts: Record<string, number>;
+  headings: string[];
+}
+
+function buildOverview(): PageActionResult {
+  const landmarks: LandmarkInfo[] = [];
+  const landmarkStack: LandmarkInfo[] = [];
+  let totalInteractive = 0;
+  let outsideInteractive = 0;
+
+  function walk(node: Node, counter: { ref: number }): void {
+    const children = node.childNodes;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const el = child as Element;
+      if (!isVisible(el)) continue;
+
+      const role = getInterestingRole(el);
+      if (role) {
+        counter.ref++;
+
+        const isLandmark = LANDMARK_ROLES.has(role);
+        const isInteractive = [
+          "button", "link", "textbox", "searchbox", "combobox", "listbox",
+          "checkbox", "radio", "slider", "spinbutton", "switch", "menuitem",
+          "menuitemcheckbox", "menuitemradio", "tab", "option", "treeitem",
+        ].includes(role);
+
+        if (isInteractive) {
+          totalInteractive++;
+          if (landmarkStack.length === 0) {
+            outsideInteractive++;
+          } else {
+            const current = landmarkStack[landmarkStack.length - 1];
+            current.interactiveCounts[role] = (current.interactiveCounts[role] || 0) + 1;
+          }
+        }
+
+        if (role === "heading" && landmarkStack.length > 0) {
+          const current = landmarkStack[landmarkStack.length - 1];
+          let hName = "";
+          try {
+            hName = ariaGetName(el) || "";
+          } catch {
+            hName = (el.textContent || "").trim().substring(0, 80);
+          }
+          if (hName && current.headings.length < 5) {
+            current.headings.push(hName.length > 60 ? hName.substring(0, 60) + "..." : hName);
+          }
+        }
+
+        if (isLandmark) {
+          let name = "";
+          try {
+            name = ariaGetName(el) || "";
+          } catch {
+            name = el.getAttribute("aria-label") || "";
+          }
+
+          const info: LandmarkInfo = {
+            ref: counter.ref,
+            role,
+            name: name.length > 80 ? name.substring(0, 80) + "..." : name,
+            depth: landmarkStack.length,
+            element: el,
+            children: [],
+            interactiveCounts: {},
+            headings: [],
+          };
+
+          if (landmarkStack.length > 0) {
+            landmarkStack[landmarkStack.length - 1].children.push(info);
+          } else {
+            landmarks.push(info);
+          }
+
+          landmarkStack.push(info);
+          walk(el, counter);
+          landmarkStack.pop();
+          continue; // don't walk children again
+        }
+      }
+      walk(el, counter);
+    }
+  }
+
+  walk(document.body, { ref: 0 });
+
+  // Format the overview
+  const lines: string[] = [];
+  lines.push(`Page overview (${totalInteractive} interactive elements):\n`);
+
+  function formatLandmark(lm: LandmarkInfo, indent: number): void {
+    const pad = "  ".repeat(indent);
+    let line = `${pad}[${lm.ref}] ${lm.role}`;
+    if (lm.name) line += ` "${lm.name}"`;
+
+    const hints: string[] = [];
+    for (const [r, count] of Object.entries(lm.interactiveCounts)) {
+      hints.push(`${count} ${count === 1 ? r : r + "s"}`);
+    }
+    if (lm.headings.length > 0) {
+      hints.push('headings: "' + lm.headings.join('", "') + '"');
+    }
+    if (hints.length) line += " — " + hints.join(", ");
+
+    lines.push(line);
+
+    for (const child of lm.children) {
+      formatLandmark(child, indent + 1);
+    }
+  }
+
+  for (const lm of landmarks) {
+    formatLandmark(lm, 0);
+  }
+
+  if (outsideInteractive > 0) {
+    lines.push(`\n${outsideInteractive} interactive element${outsideInteractive === 1 ? "" : "s"} outside any landmark section.`);
+  }
+
+  if (landmarks.length < 2) {
+    lines.push(`\nThis page has few landmark sections. Consider using "get-tab-accessibility-snapshot" for the full tree.`);
+  }
+
+  lines.push(`\nUse get-tab-accessibility-section with a ref number to drill into a section.`);
+
+  return { overview: lines.join("\n") };
+}
+
+// ---------------------------------------------------------------------------
+// Action: snapshot-section
+// ---------------------------------------------------------------------------
+
+function buildScopedSnapshot(params: PageActionParams): PageActionResult {
+  const targetRef = params.ref!;
+  const maxChunkSize = params.maxChunkSize || 50000;
+  const chunkNumber = params.chunkNumber || 1;
+
+  // First, find the scope element and its DOM node
+  let scopeElement: Element | null = null;
+
+  function findScope(node: Node, counter: { ref: number }): void {
+    const children = node.childNodes;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const el = child as Element;
+      if (!isVisible(el)) continue;
+      const role = getInterestingRole(el);
+      if (role) {
+        counter.ref++;
+        if (counter.ref === targetRef) {
+          scopeElement = el;
+          return;
+        }
+      }
+      findScope(el, counter);
+      if (scopeElement) return;
+    }
+  }
+
+  findScope(document.body, { ref: 0 });
+
+  if (!scopeElement) {
+    return { error: `Element ref ${targetRef} not found. The page may have changed since the last snapshot.` };
+  }
+
+  // Now walk the full DOM with global ref counting, but only output elements
+  // that are descendants of scopeElement
+  function buildTree(
+    node: Node,
+    depth: number,
+    counter: { ref: number }
+  ): string[] {
+    const lines: string[] = [];
+    const children = node.childNodes;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      const inScope = scopeElement!.contains(child);
+
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (inScope) {
+          let text = (child.textContent || "").trim();
+          if (text) {
+            if (text.length > 200) text = text.substring(0, 200) + "...";
+            lines.push(
+              "  ".repeat(depth) + '- text "' + text.replace(/"/g, '\\"') + '"'
+            );
+          }
+        }
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const el = child as Element;
+      if (!isVisible(el)) continue;
+      const role = getInterestingRole(el);
+      if (role) {
+        counter.ref++;
+        if (inScope) {
+          let name = "";
+          try {
+            name = ariaGetName(el) || "";
+          } catch {
+            name =
+              el.getAttribute("aria-label") ||
+              (el.textContent || "").trim().substring(0, 200);
+          }
+          if (name.length > 200) name = name.substring(0, 200) + "...";
+          const states = getStates(el);
+          const attrs = getNodeAttributes(el, role);
+          const allAttrs = attrs.concat(states);
+          let line = "  ".repeat(depth) + "[" + counter.ref + "] " + role;
+          if (name) line += ' "' + name.replace(/"/g, '\\"') + '"';
+          if (allAttrs.length) line += " [" + allAttrs.join(", ") + "]";
+          lines.push(line);
+          const childLines = buildTree(el, depth + 1, counter);
+          if (childLines.length) lines.push(...childLines);
+        } else {
+          // Still need to walk children in case they contain or lead to scope
+          const childLines = buildTree(el, depth, counter);
+          if (childLines.length) lines.push(...childLines);
+        }
+      } else {
+        const childLines = buildTree(el, inScope ? depth : depth, counter);
+        if (childLines.length) lines.push(...childLines);
+      }
+    }
+    return lines;
+  }
+
+  const fullText = buildTree(document.body, 0, { ref: 0 }).join("\n");
+  const totalLength = fullText.length;
+  const totalChunks = Math.ceil(totalLength / maxChunkSize) || 1;
+  const start = (chunkNumber - 1) * maxChunkSize;
+  const snapshot = fullText.substring(start, start + maxChunkSize);
+  return { snapshot, chunkNumber, totalChunks, totalLength };
+}
+
+// ---------------------------------------------------------------------------
 // Action: click
 // ---------------------------------------------------------------------------
 
@@ -282,7 +598,7 @@ function clickElement(params: PageActionParams): PageActionResult {
       description: `Element ref ${params.ref} not found. The page may have changed since the last accessibility snapshot. Please take a new snapshot and try again.`,
     };
   }
-  (el as HTMLElement).click();
+  simulateClick(el);
   const role = getInterestingRole(el);
   const name =
     el.getAttribute("aria-label") ||
@@ -310,11 +626,16 @@ function typeElement(params: PageActionParams): PageActionResult {
       description: `Element ref ${params.ref} is a ${role}, not a text input. Only textbox, searchbox, and textarea elements can be typed into.`,
     };
   }
-  (el as HTMLElement).focus();
+  simulateClick(el);
   if (isContentEditableElement(el)) {
     document.execCommand("selectAll", false, undefined);
     document.execCommand("insertText", false, params.text);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new InputEvent("input", {
+      bubbles: true,
+      cancelable: false,
+      inputType: "insertText",
+      data: params.text,
+    }));
   } else {
     const proto =
       el.tagName === "TEXTAREA"
@@ -325,7 +646,12 @@ function typeElement(params: PageActionParams): PageActionResult {
       "value"
     )!.set!;
     nativeInputValueSetter.call(el, params.text);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new InputEvent("input", {
+      bubbles: true,
+      cancelable: false,
+      inputType: "insertText",
+      data: params.text,
+    }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
   return { success: true, description: "Typed text into " + role + " element" };
@@ -365,6 +691,7 @@ function selectOption(params: PageActionParams): PageActionResult {
       description: `Option ${JSON.stringify(targetValue)} not found. Available options: ${available}`,
     };
   }
+  simulateClick(el);
   el.value = match.value;
   el.dispatchEvent(new Event("change", { bubbles: true }));
   el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -393,11 +720,16 @@ function clearInput(params: PageActionParams): PageActionResult {
       description: `Element ref ${params.ref} is a ${role}, not a text input. Only textbox, searchbox, and textarea elements can be cleared.`,
     };
   }
-  (el as HTMLElement).focus();
+  simulateClick(el);
   if (isContentEditableElement(el)) {
     document.execCommand("selectAll", false, undefined);
     document.execCommand("delete", false, undefined);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new InputEvent("input", {
+      bubbles: true,
+      cancelable: false,
+      inputType: "deleteContentBackward",
+      data: null,
+    }));
   } else {
     const proto =
       el.tagName === "TEXTAREA"
@@ -408,7 +740,12 @@ function clearInput(params: PageActionParams): PageActionResult {
       "value"
     )!.set!;
     nativeInputValueSetter.call(el, "");
-    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new InputEvent("input", {
+      bubbles: true,
+      cancelable: false,
+      inputType: "deleteContentBackward",
+      data: null,
+    }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
   return { success: true, description: "Cleared " + role + " element" };
@@ -529,7 +866,7 @@ function pressKey(params: PageActionParams): PageActionResult {
         el.tagName === "BUTTON" ||
         el.getAttribute("role") === "button"
       ) {
-        (el as HTMLElement).click();
+        simulateClick(el);
       }
     } else if (mainKey === "Tab") {
       const focusable = Array.from(
@@ -559,7 +896,7 @@ function pressKey(params: PageActionParams): PageActionResult {
         role === "checkbox" ||
         role === "radio"
       ) {
-        (el as HTMLElement).click();
+        simulateClick(el);
       }
     }
   }
@@ -588,6 +925,12 @@ try {
   switch (params.action) {
     case "snapshot":
       result = buildSnapshot(params);
+      break;
+    case "overview":
+      result = buildOverview();
+      break;
+    case "snapshot-section":
+      result = buildScopedSnapshot(params);
       break;
     case "click":
       result = clickElement(params);

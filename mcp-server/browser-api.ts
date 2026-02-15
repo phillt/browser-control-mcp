@@ -6,6 +6,8 @@ import type {
   ServerMessage,
   TabContentExtensionMessage,
   AccessibilitySnapshotExtensionMessage,
+  AccessibilityOverviewExtensionMessage,
+  AccessibilitySectionExtensionMessage,
   ElementInteractionExtensionMessage,
   ServerMessageRequest,
   ExtensionError,
@@ -162,14 +164,40 @@ export class BrowserAPI {
 
   async getAccessibilitySnapshot(
     tabId: number,
-    chunkNumber: number
+    chunkNumber: number,
+    ref?: number
   ): Promise<AccessibilitySnapshotExtensionMessage> {
     const correlationId = this.sendMessageToExtension({
       cmd: "get-accessibility-snapshot",
       tabId,
       chunkNumber,
+      ref,
     });
     return await this.waitForResponse(correlationId, "accessibility-snapshot");
+  }
+
+  async getAccessibilityOverview(
+    tabId: number
+  ): Promise<AccessibilityOverviewExtensionMessage> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-accessibility-overview",
+      tabId,
+    });
+    return await this.waitForResponse(correlationId, "accessibility-overview");
+  }
+
+  async getAccessibilitySection(
+    tabId: number,
+    ref: number,
+    chunkNumber: number
+  ): Promise<AccessibilitySectionExtensionMessage> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-accessibility-section",
+      tabId,
+      ref,
+      chunkNumber,
+    });
+    return await this.waitForResponse(correlationId, "accessibility-section");
   }
 
   async groupTabs(

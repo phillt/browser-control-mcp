@@ -69,6 +69,21 @@ export interface AccessibilitySnapshotExtensionMessage extends ExtensionMessageB
   totalLength: number;
 }
 
+export interface AccessibilityOverviewExtensionMessage extends ExtensionMessageBase {
+  resource: "accessibility-overview";
+  tabId: number;
+  overview: string;
+}
+
+export interface AccessibilitySectionExtensionMessage extends ExtensionMessageBase {
+  resource: "accessibility-section";
+  tabId: number;
+  snapshot: string;
+  chunkNumber: number;
+  totalChunks: number;
+  totalLength: number;
+}
+
 export interface ElementInteractionExtensionMessage extends ExtensionMessageBase {
   resource: "element-interaction-result";
   success: boolean;
@@ -85,6 +100,8 @@ export type ExtensionMessage =
   | TabsClosedExtensionMessage
   | TabGroupCreatedExtensionMessage
   | AccessibilitySnapshotExtensionMessage
+  | AccessibilityOverviewExtensionMessage
+  | AccessibilitySectionExtensionMessage
   | ElementInteractionExtensionMessage;
 
 export interface ExtensionError {
