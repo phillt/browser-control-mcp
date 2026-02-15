@@ -3,11 +3,14 @@
   "version": "1.5.0",
   "main": "dist/background.js",
   "scripts": {
-    "build": "esbuild background.ts --bundle --outfile=dist/background.js && esbuild options.ts --bundle --outfile=dist/options.js",
+    "build": "esbuild background.ts --bundle --outfile=dist/background.js && esbuild options.ts --bundle --outfile=dist/options.js && esbuild content-scripts/page-actions.ts --bundle --format=iife --outfile=dist/page-actions.js",
     "test": "jest"
   },
   "license": "MIT",
   "description": "Browser Control MCP Firefox Extension / Add-on",
+  "dependencies": {
+    "aria-api": "^0.8.0"
+  },
   "devDependencies": {
     "@types/jest": "^29.5.14",
     "esbuild": "0.25.1",
